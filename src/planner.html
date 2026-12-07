@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>곤돌라 자동 배치</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 실무 도구. 차분하고 정확하게, 도면이 주인공.
+   IDEA: 면수 집계 도구와 같은 CAD 출력지. 빈 평면 위에 자동으로 집기가 깔리고 표제란에 면수가 붙는다.
+   COLOUR and TYPE: 알루미늄 #e9eaec 바탕, 흰 도면지, 먹색 잉크, 주황 #ff4f00 포인터. IBM Plex Sans KR. */
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--paper:light-dark(#ffffff,#1d1f22);--ink:light-dark(#16181d,#eceef1);--mute:light-dark(#5d626b,#9aa0a8);--line:light-dark(#cfd2d6,#33363b);--grid:light-dark(#eef0f2,#24272b);--acc:#ff4f00;--floor:light-dark(#f4f6f8,#23262a);--wallc:light-dark(#2f3237,#c9ccd1);--door:light-dark(#1f9d55,#4fd18b);--win:light-dark(#1b8fc4,#5cc4f0);--gw:light-dark(#3d5a80,#8fb3e0);--gc:light-dark(#6f9cc4,#4d7fa3);--ge:light-dark(#e0b354,#b8913a);--co:light-dark(#e63946,#ff6b75);--gm:light-dark(#5e8f6e,#7fbf93);--gl:light-dark(#cfe3ef,#2f5670)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 6px;font-weight:700;text-wrap:balance}
+h2{font-size:20px;margin:0 0 12px;font-weight:700}
+p{margin:0}
+.sub{color:var(--mute);max-width:70ch}
+.top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,420px);gap:24px;align-items:end}
+.drop{border:1.5px dashed var(--line);background:var(--paper);border-radius:10px;padding:16px;display:grid;gap:10px}
+.drop.over{border-color:var(--acc)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+label.f{display:grid;gap:4px;font-size:13px;color:var(--mute);flex:1 1 140px}
+input[type=text],input[type=number],select{font:inherit;font-size:16px;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:8px 10px;min-height:44px;width:100%}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button{font:inherit;font-weight:500;min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--ink);background:var(--paper);color:var(--ink);cursor:pointer}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button.on{background:var(--ink);color:var(--paper)}
+button:disabled{opacity:.45;cursor:default}
+.status{font-size:14px;color:var(--mute);min-height:1.5em}
+.status.err{color:var(--acc)}
+.sheet{background:var(--paper);border:1px solid var(--line);border-radius:10px;display:grid;grid-template-columns:minmax(0,1fr) 300px;overflow:hidden}
+.plan{position:relative;min-height:520px;background-color:var(--paper);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px;border-right:1px solid var(--line);touch-action:none}
+.plan svg{position:absolute;inset:0;width:100%;height:100%}
+.plan .empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);text-align:center;padding:24px}
+.tools{position:absolute;top:12px;left:12px;z-index:2;display:flex;gap:8px;flex-wrap:wrap}
+.tools button{min-height:38px;padding:0 12px;font-size:14px;background:var(--paper)}
+.tools button.on{background:var(--ink);color:var(--paper)}
+.hint{position:absolute;bottom:12px;left:12px;z-index:2;font-size:13px;background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:4px 10px;color:var(--mute)}
+.tb{display:grid;align-content:start}
+.tb>div{padding:14px 16px;border-bottom:1px solid var(--line)}
+.tb .k{font-size:13px;color:var(--mute)}
+.big{font-size:44px;font-weight:700;line-height:1.05;font-variant-numeric:tabular-nums}
+.pair{display:grid;grid-template-columns:1fr 1fr}.pair>div+div{border-left:1px solid var(--line);padding-left:16px}
+.mid{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
+.chip{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mute);padding:10px 16px;border-top:1px solid var(--line)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;margin-top:24px}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:16px}
+.opts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.chk{display:flex;gap:8px;align-items:center;font-size:14px;min-height:44px}
+.chk input{width:20px;height:20px;accent-color:var(--acc)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+th{font-weight:600;color:var(--mute);font-size:13px}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.sum td{font-weight:700;border-top:2px solid var(--ink)}
+td select{min-height:36px;padding:4px 6px;font-size:14px}
+.scroll{overflow:auto;max-height:420px}
+.muted{color:var(--mute);font-size:13px}
+.notes{font-size:14px;color:var(--acc);display:grid;gap:4px}
+.hidden{display:none!important}
+ul.rules{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
+@media(max-width:900px){.top,.grid2{grid-template-columns:minmax(0,1fr)}.sheet{grid-template-columns:minmax(0,1fr)}.plan{border-right:0;border-bottom:1px solid var(--line);min-height:400px}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap top">
+  <div>
+    <h1>곤돌라 자동 배치</h1>
+    <p class="muted hidden" id="ver" style="margin-bottom:6px"></p>
+    <p class="sub">벽과 문만 있는 매장 도면 DXF를 올리면 계산대와 벽면·중앙 곤돌라를 자동으로 넣어요. 결과는 DXF로 내려받아 캐드에서 다듬으면 돼요.</p>
+  </div>
+  <div class="drop" id="drop">
+    <div class="row"><label class="f">매장명<input type="text" id="store" placeholder="예: 강남역점"></label></div>
+    <div class="row">
+      <input type="file" id="file" accept=".dxf" class="hidden">
+      <button class="pri" id="pick">DXF 파일 선택</button>
+      <span class="muted">또는 여기로 끌어다 놓기</span>
+    </div>
+    <div class="status" id="status" role="status">도면을 기다리는 중</div>
+  </div>
+</div></header>
+
+<main class="band" style="padding-top:0"><div class="wrap">
+  <section class="sheet">
+    <div class="plan" id="plan">
+      <div class="tools hidden" id="tools">
+        <button id="mEnt" aria-pressed="false">입구 다시 지정</button>
+        <button id="mFloor" aria-pressed="false">매장 영역 다시 지정</button>
+        <button id="mMain" aria-pressed="false">주동선 위치 지정</button>
+        <button id="mFit">전체 보기</button>
+      </div>
+      <div class="hint hidden" id="hint"></div>
+      <div class="empty" id="planEmpty">DXF를 올리면 여기에 배치안이 그려져요.<br>입구나 매장 영역을 잘못 잡으면 위 버튼을 누르고 도면을 클릭해서 바꿀 수 있어요.</div>
+    </div>
+    <div class="tb">
+      <div><div class="k">총 면수</div><div class="big" id="tTotal">–</div></div>
+      <div class="pair"><div><div class="k">벽면</div><div class="mid" id="tWall">–</div></div><div><div class="k">중앙</div><div class="mid" id="tCenter">–</div></div></div>
+      <div class="pair"><div><div class="k">곤돌라</div><div class="mid" id="tUnits">–</div></div><div><div class="k">매장 면적</div><div class="mid" id="tArea">–</div></div></div>
+      <div><div class="k">계산대</div><div id="tCo" style="font-size:15px">–</div></div>
+      <div class="notes hidden" id="notes"></div>
+      <div><button class="pri" id="dl" disabled style="width:100%">배치안 DXF 내려받기</button><div class="muted" id="dlNote" style="margin-top:6px"></div></div>
+    </div>
+  </section>
+  <div class="legend">
+    <span><span class="chip" style="background:var(--gw)"></span>벽면 곤돌라</span>
+    <span><span class="chip" style="background:var(--gl)"></span>중앙</span>
+    <span><span class="chip" style="background:var(--gc)"></span>중앙 · 벽면집기 옆 높은 집기</span>
+    <span><span class="chip" style="background:var(--gm)"></span>주동선 옆 (1400)</span>
+    <span><span class="chip" style="background:var(--acc);opacity:.25"></span>주동선</span>
+    <span><span class="chip" style="background:var(--ge)"></span>GE 엔드</span>
+    <span><span class="chip" style="background:var(--co)"></span>계산대</span>
+    <span><span class="chip" style="background:var(--door)"></span>문</span>
+    <span><span class="chip" style="background:var(--win)"></span>창·유리</span>
+    <span><span class="chip" style="background:var(--acc);border-radius:50%"></span>입구</span>
+  </div>
+
+  <div class="grid2">
+    <section class="card">
+      <h2>배치 기준</h2>
+      <div class="opts">
+        <label class="f">벽면 높이<select id="oWallH"><option value="18">1800</option><option value="19">1900</option><option value="20">2000</option><option value="21">2100</option><option value="22">2200</option><option value="23">2300</option><option value="24">2400</option><option value="25">2500</option><option value="26" selected>2600</option></select></label>
+        <label class="f">중앙 높이<select id="oCenH"><option value="13">1300</option><option value="14">1400</option><option value="15" selected>1500</option><option value="16">1600</option><option value="17">1700</option></select></label><label class="f">벽면집기 옆 중앙 높이<select id="oHighH"><option value="13">1300</option><option value="14">1400</option><option value="15">1500</option><option value="16">1600</option><option value="17" selected>1700</option></select></label>
+        <label class="f">최대 간격 (mm)<input type="number" id="oMaxGap" value="1600" min="1000" max="4000" step="10"></label>
+        <label class="f">주동선 폭 (1500~3000)<input type="number" id="oMain" value="2000" min="1500" max="3000" step="10"></label>
+        <label class="f">주동선 옆 높이<select id="oMainH"><option value="13">1300</option><option value="14" selected>1400</option><option value="15">1500</option><option value="16">1600</option><option value="17">1700</option></select></label>
+        <label class="f">주동선 개수<select id="oMains"><option value="auto" selected>자동 (500평↑ 2개, 900평↑ 3개)</option><option value="1">1개</option><option value="2">2개</option><option value="3">3개</option><option value="4">4개</option></select></label>
+        <label class="f">추가 주동선 방향<select id="oMainsDir"><option value="par" selected>첫 주동선과 나란히</option><option value="cross">첫 주동선과 교차</option></select></label>
+        <label class="f">주동선 방향<select id="oMainAxis"><option value="auto">입구 기준 자동</option><option value="y">세로</option><option value="x">가로</option></select></label>
+        <label class="f">곤돌라 사이 (1000~최대)<input type="number" id="oAisle" value="1100" min="1000" max="1600" step="10"></label>
+        <label class="f">벽면~아일랜드 (1000~최대)<input type="number" id="oPerim" value="1100" min="1000" max="1600" step="10"></label>
+        <label class="f">줄 끊는 통로 (1000~최대)<input type="number" id="oCross" value="1200" min="1000" max="1600" step="10"></label>
+        <label class="f">한 줄 최대 칸수<input type="number" id="oMax" value="8" min="2" max="15" step="1"></label>
+        <label class="f">중앙 방향<select id="oOrient"><option value="mix" selected>구역별로 섞기 (면수 많은 쪽)</option><option value="auto">한 방향 (면수 많은 쪽)</option><option value="h">가로만</option><option value="v">세로만</option></select></label>
+        <label class="f">셀프계산대 대수<select id="oKiosk"><option value="auto" selected>매장 크기 기준 (300평대 4·500평대 6·800평대 8)</option><option value="0">0대</option><option value="2">2대</option><option value="4">4대</option><option value="6">6대</option><option value="8">8대</option><option value="10">10대</option><option value="12">12대</option></select></label>
+        <label class="f">유인 계산대 대수<input type="number" id="oPos" value="1" min="0" max="4" step="1"></label>
+        <label class="f">GE 엔드 폭<select id="oGESize"><option value="9" selected>900 (GE-9)</option><option value="7">700 (GE-7)</option></select></label>
+        <label class="chk"><input type="checkbox" id="oGE" checked>중앙 끝에 GE 엔드</label>
+        <label class="chk"><input type="checkbox" id="oCol" checked>기둥 줄에 맞추기</label>
+        <label class="chk"><input type="checkbox" id="oAttach" checked>벽 쪽 끝은 엔드 없이</label>
+        <label class="chk"><input type="checkbox" id="oCo" checked>계산대 넣기</label>
+      </div>
+      <p class="muted" id="wallNote" style="margin-top:8px"></p>
+      <ul class="rules">
+        <li>올린 도면은 한 글자도 바꾸지 않고 그대로 두고, 그 위에 곤돌라·계산대·먹통만 추가해요. 곤돌라는 회사 집기 라이브러리 블록(G-6·7·9, GE)으로, 셀프계산대는 H-092 블록으로 들어가요. 도면에 같은 이름 블록이 이미 있으면 그 블록을 써요.</li>
+        <li>벽면은 600·700·900 모듈, 기둥 25. 기본 연립, 5칸마다 독립. 벽 길이에서 여유 50을 뺀 만큼 가장 넓게 채우는 조합을 골라요(예: 5700 벽 → 6·7·7·9·9·9·9 = 5650). 남는 길이는 연립을 독립으로 바꿔 채우고, 먹통은 넣지 않아요.</li>
+        <li>중앙은 양면(깊이 890), 줄 양 끝에 GE 엔드를 붙여요. 줄 끊는 통로가 모든 줄에서 일직선이 되도록 맞춰요.</li>
+        <li>중앙 방향은 매장 전체를 가로나 세로 한 방향으로 놓는 경우와, 통로 하나로 매장을 두 구역으로 나눠 구역마다 방향을 다르게 놓는 경우를 모두 계산해서 면수가 많은 쪽을 골라요.</li>
+        <li>주동선에 붙지 않으면서 벽면집기 가까이(벽면~아일랜드 간격 + 300 안)에 있는 중앙 곤돌라는 높은 집기(기본 1700)로 넣어요. 주동선 끝 띠의 곤돌라는 주동선과 가까워도 벽면집기 근처라서 1700이에요. 주동선 옆은 1400, 나머지는 중앙 높이(기본 1500)예요.</li>
+        <li>주동선에 닿는 중앙 줄은 주동선 쪽 끝에 반드시 GE 엔드를 달고, 곤돌라를 3칸 이상 넣어요. 3칸이 안 들어가는 자리는 비워요.</li>
+        <li>주동선 바로 옆 줄은 짧게, 벽 쪽으로 갈수록 길게 놓아요. 주동선에서 벽면집기까지 한 줄(최대 칸수)로 들어가면 한 줄로 잇고, 이 줄은 벽면집기 옆이라 높은 집기(1700)예요.</li>
+        <li>기둥이 일정 간격(예: 9000)으로 서 있으면 줄 간격을 기둥 간격에 맞춰요(9000이면 4줄, 통로 약 1360). 몇 줄마다 한 줄은 기둥 선을 지나가고, 그 줄은 기둥에서 끊어요. 주동선도 기둥 선 바로 옆에 붙여요. '기둥 줄에 맞추기'를 끄면 예전처럼 곤돌라 사이 간격대로 놓아요.</li>
+        <li>주동선이 끝나는 안쪽 띠는 그 줄 전체를 주동선 방향으로 같은 길이(최대 칸수 - 1, 기본 7칸)로 세우고, GE 엔드가 모두 입구 쪽(주동선 쪽)을 보게 해요. 띠 앞에는 주동선 폭만큼 통로를 두고, 추가 주동선도 띠 앞에서 끝나요. 기둥 같은 걸림돌이 있으면 그 자리만 비키고, 곤돌라 사이 간격은 그대로 지켜요.</li>
+        <li>입구에서 매장 안쪽으로 주동선(기본 2000)을 곧게 비우고, 주동선에 붙은 줄은 1400 집기로 넣어요. 위치가 다르면 '주동선 위치 지정'으로 클릭해서 옮겨요.</li>
+        <li>500평 이상은 주동선 2개, 900평 이상은 3개를 자동으로 넣어요('주동선 개수'에서 1~4개로 바꿀 수 있어요). 추가 주동선은 첫 주동선과 나란히 매장 폭을 고르게 나누거나, 교차로 넣을 수 있어요. 나란한 주동선은 두 줄 + 줄 끊는 통로만큼(기둥이 있으면 기둥 두 칸) 떨어뜨려요. 주동선 사이는 같은 길이 줄 2개(가운데 줄 끊는 통로)로 채우고, 양쪽 끝에 모두 GE를 달아요. 위치는 '주동선 위치 지정'에서 차례로 클릭해 옮겨요.</li>
+        <li>통로 폭(곤돌라 사이·벽면~아일랜드·줄 끊는 통로)은 전부 1000 이상, 최대 간격(기본 1600) 이하로 맞춰요. 주동선은 1500~3000이에요.</li>
+        <li>벽과 중앙 곤돌라 사이는 최소 1000을 띄우고, 벽 쪽으로 향한 아일랜드 끝에는 GE 엔드를 달지 않아요. 벽면 곤돌라가 있는 벽이든, 문 옆이나 유리벽처럼 벽면 곤돌라가 없는 벽이든 똑같아요.</li>
+        <li>유리벽(WID·유리·창호 레이어, 문 블록 안의 유리선 포함)도 벽으로 보고 벽면 곤돌라를 붙여요. 자동문 블록이 있으면 그 자리를 입구로 잡아요. 중앙선은 벽으로 보지 않아요.</li>
+        <li>입구 앞 2.5m와 다른 문이 열리는 자리는 비워둬요. 문 옆 벽은 문 바로 앞까지 써요.</li>
+        <li>계산대는 입구 옆 벽에 한 줄로 붙이되, 구석 쪽이 아니라 매장 가운데 쪽으로 놓아요. 셀프계산대(셀프계산대1200 블록)는 2대씩 짝지어 400 띄우고, 800 뒤에 유인 계산대(pos700 블록)를 하부장 800 두 개와 800 통로를 두고 놓아요. 블록은 계산대_학습.dxf에서 그대로 가져왔어요.</li>
+      </ul>
+    </section>
+    <section class="card">
+      <h2>곤돌라 코드별 개수</h2>
+      <div class="scroll"><table><thead><tr><th>코드</th><th>구분</th><th class="n">개수</th><th class="n">면수</th></tr></thead><tbody id="codes"><tr><td colspan="4" class="muted">아직 도면이 없어요.</td></tr></tbody></table></div>
+    </section>
+  </div>
+
+  <section class="card" style="margin-top:24px">
+    <h2>레이어 인식</h2>
+    <p class="muted" style="margin-bottom:10px">벽이 아닌 선(가구, 메모, 구역선 등)이 벽으로 잡히면 배치가 끊겨요. 그런 레이어는 '무시'로 바꿔주세요. 치수·글씨 레이어는 처음부터 빼고 읽어요.</p>
+    <div class="scroll"><table><thead><tr><th>레이어</th><th class="n">선 수</th><th>인식</th></tr></thead><tbody id="layers"><tr><td colspan="3" class="muted">아직 도면이 없어요.</td></tr></tbody></table></div>
+  </section>
+</div></main>
+
+<script src="https://cdn.jsdelivr.net/npm/dxf-parser@1.1.2/dist/dxf-parser.js"></script>
+<script>
+/*PLAN*/
+</script>
+<script>
+const $ = (id) => document.getElementById(id);
+const STANDALONE = !!window.GFC_STANDALONE;
+let plainDL = false;
+let downloads = null, dxf = null, origBytes = null, baseSegs = null, res = null, fileName = "", mode = null;
+let entranceOverride = null, floorOverride = null, mainOverride = null, extraMains = [], mainClick = 0;
+const layerKind = {};
+const KIND_LABEL = { wall: "벽·장애물", door: "문", window: "창·유리", ignore: "무시" };
+const unesc = (s) => String(s || "").replace(/\\U\+([0-9A-Fa-f]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function status(t, err) { $("status").textContent = t; $("status").classList.toggle("err", !!err); }
+
+const drop = $("drop");
+$("pick").onclick = () => $("file").click();
+$("file").onchange = (e) => { const f = e.target.files[0]; if (f) load(f); e.target.value = ""; };
+["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", (e) => { const f = e.dataTransfer.files[0]; if (f) load(f); });
+
+function decode(buf) {
+  let txt;
+  try { txt = new TextDecoder("utf-8", { fatal: true }).decode(buf); }
+  catch { return new TextDecoder("euc-kr").decode(buf); }
+  const m = txt.slice(0, 4000).match(/\$ACADVER\s*\r?\n\s*1\s*\r?\n\s*(AC\d+)/);
+  if (m && m[1] < "AC1021" && /[^\x00-\x7f]/.test(txt)) return new TextDecoder("euc-kr").decode(buf);
+  return txt;
+}
+
+async function load(file) {
+  if (!/\.dxf$/i.test(file.name)) { status("DXF 파일만 읽을 수 있어요. 캐드에서 DXF로 저장해서 올려주세요.", true); return; }
+  status("도면 읽는 중…");
+  fileName = file.name.replace(/\.dxf$/i, "");
+  if (!$("store").value) $("store").value = fileName;
+  try {
+    const buf = await file.arrayBuffer();
+    origBytes = new Uint8Array(buf);
+    const txt = decode(buf).replace(/(-?\d+\.\d+)\*+/g, "$1");
+    await new Promise((r) => setTimeout(r, 20));
+    dxf = new DxfParser().parseSync(txt);
+    baseSegs = GPlan.extract(dxf);
+    entranceOverride = null; floorOverride = null; mainOverride = null; extraMains = []; mainClick = 0;
+    for (const k of Object.keys(layerKind)) delete layerKind[k];
+    renderLayers();
+    view = null;
+    run();
+  } catch (err) {
+    console.error(err);
+    status("도면을 읽지 못했어요. DXF가 맞는지, 캐드에서 다시 저장해서 올려주세요.", true);
+  }
+}
+
+function opts() {
+  const num = (id, d) => { const v = +$(id).value; return isFinite(v) && v > 0 ? v : d; };
+  const lk = {}; for (const [k, v] of Object.entries(layerKind)) lk[k] = v;
+  return {
+    segs: baseSegs, layerKind: lk,
+    wallH: +$("oWallH").value, centerH: +$("oCenH").value, highH: +$("oHighH").value,
+    aisle: num("oAisle", 1100), perim: num("oPerim", 1200), cross: num("oCross", 1200),
+    maxUnits: Math.max(2, Math.min(15, Math.round(num("oMax", 6)))), orient: $("oOrient").value,
+    kiosks: $("oKiosk").value === "auto" ? "auto" : +$("oKiosk").value, ge: $("oGE").checked, geSize: +$("oGESize").value, colAlign: $("oCol").checked, checkout: $("oCo").checked,
+    entrance: entranceOverride, floorPoint: floorOverride, mainPoint: mainOverride, mains: $("oMains").value === "auto" ? "auto" : +$("oMains").value, mainsDir: $("oMainsDir").value, mainPoints: extraMains.length ? extraMains : null,
+    main: Math.max(1500, num("oMain", 2000)), maxGap: maxGap(), attach: $("oAttach").checked, mainH: +$("oMainH").value, mainAxis: $("oMainAxis").value,
+    pos: Math.max(0, Math.min(4, Math.round(+$("oPos").value || 0))),
+  };
+}
+
+function wallNote() { const h = +$("oWallH").value; $("wallNote").textContent = h < 21 ? `벽면 ${h}00은 면수 집계 도구에서는 '2100 이상 = 벽면' 기준이라 중앙으로 세져요.` : ""; }
+$("oWallH").addEventListener("change", wallNote); wallNote();
+const GAPS = ["oAisle", "oPerim", "oCross"];
+const maxGap = () => Math.max(1000, +$("oMaxGap").value || 1600);
+function clampGaps(changed) {
+  const mx = maxGap(); const msgs = [];
+  GAPS.forEach((id) => {
+    $(id).max = mx;
+    const v = +$(id).value;
+    if (v < 1000) { $(id).value = 1000; msgs.push("최소 1000"); }
+    else if (v > mx) { $(id).value = mx; msgs.push(`최대 ${mx}`); }
+  });
+  if (msgs.length) status(`통로 폭을 ${[...new Set(msgs)].join("·")}에 맞췄어요.`);
+}
+GAPS.concat(["oMaxGap"]).forEach((id) => $(id).addEventListener("change", () => clampGaps(id)));
+$("oMainAxis").addEventListener("change", () => { mainOverride = null; extraMains = []; });
+["oMains", "oMainsDir"].forEach((id) => $(id).addEventListener("change", () => { extraMains = []; }));
+let runTimer = 0;
+function schedule() { clearTimeout(runTimer); runTimer = setTimeout(run, 250); }
+["oWallH", "oCenH", "oHighH", "oAisle", "oPerim", "oCross", "oMax", "oOrient", "oKiosk", "oPos", "oGE", "oCo", "oMain", "oMainH", "oMainAxis", "oMains", "oMainsDir", "oAttach", "oMaxGap", "oGESize", "oCol"].forEach((id) => $(id).addEventListener("change", schedule));
+
+function run() {
+  if (!dxf) return;
+  status("배치 계산 중…");
+  setTimeout(() => {
+    try {
+      const t0 = performance.now();
+      res = GPlan.plan(dxf, opts());
+      status(`${fileName} · 배치 완료 (${((performance.now() - t0) / 1000).toFixed(1)}초)`);
+    } catch (err) {
+      console.error(err); res = null;
+      status(err && err.message ? err.message : "배치하지 못했어요.", true);
+    }
+    render();
+  }, 20);
+}
+
+// ---------- layers ----------
+function renderLayers() {
+  const cnt = new Map();
+  baseSegs.forEach((s) => { const k = s.layer || "0"; if (!cnt.has(k)) cnt.set(k, { n: 0, kinds: {} }); const c = cnt.get(k); c.n++; c.kinds[s.kind] = (c.kinds[s.kind] || 0) + 1; });
+  const rows = [...cnt.entries()].sort((a, b) => b[1].n - a[1].n);
+  $("layers").innerHTML = rows.map(([name, c]) => {
+    const auto = Object.entries(c.kinds).sort((a, b) => b[1] - a[1])[0][0];
+    const cur = layerKind[name] || auto;
+    return `<tr><td>${esc(unesc(name))}</td><td class="n">${c.n.toLocaleString()}</td><td><select data-layer="${esc(name)}" data-auto="${auto}" aria-label="${esc(unesc(name))} 인식">${Object.entries(KIND_LABEL).map(([k, l]) => `<option value="${k}"${k === cur ? " selected" : ""}>${l}${k === auto ? " (자동)" : ""}</option>`).join("")}</select></td></tr>`;
+  }).join("") || `<tr><td colspan="3" class="muted">읽을 수 있는 선이 없어요.</td></tr>`;
+  $("layers").querySelectorAll("select").forEach((s) => s.onchange = () => {
+    if (s.value === s.dataset.auto) delete layerKind[s.dataset.layer]; else layerKind[s.dataset.layer] = s.value;
+    schedule();
+  });
+}
+
+// ---------- drawing ----------
+let view = null, svg = null, floorURL = "";
+function fit() {
+  if (!res) return;
+  const G = res.grid; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  res.segs.forEach((s) => { x0 = Math.min(x0, s.x1, s.x2); x1 = Math.max(x1, s.x1, s.x2); y0 = Math.min(y0, s.y1, s.y2); y1 = Math.max(y1, s.y1, s.y2); });
+  const pad = Math.max(x1 - x0, y1 - y0) * 0.03;
+  view = { x: x0 - pad, y: -(y1 + pad), w: x1 - x0 + 2 * pad, h: y1 - y0 + 2 * pad };
+}
+function floorImage() {
+  const G = res.grid, c = document.createElement("canvas"); c.width = G.W; c.height = G.H;
+  const ctx = c.getContext("2d"), img = ctx.createImageData(G.W, G.H);
+  const col = getComputedStyle(document.body).getPropertyValue("--floor").trim();
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  const [r, g, b] = dark ? [0x23, 0x26, 0x2a] : [0xe6, 0xee, 0xf6];
+  for (let j = 0; j < G.H; j++) for (let i = 0; i < G.W; i++) if (res.S[j * G.W + i]) { const k = ((G.H - 1 - j) * G.W + i) * 4; img.data[k] = r; img.data[k + 1] = g; img.data[k + 2] = b; img.data[k + 3] = 255; }
+ ctx.putImageData(img, 0, 0);
+  floorURL = c.toDataURL();
+  return `<mask id="flm" maskUnits="userSpaceOnUse" x="${G.x0}" y="${-(G.y0 + G.H * G.g)}" width="${G.W * G.g}" height="${G.H * G.g}"><image href="${floorURL}" x="${G.x0}" y="${-(G.y0 + G.H * G.g)}" width="${G.W * G.g}" height="${G.H * G.g}" style="filter:brightness(4)"/></mask><image href="${floorURL}" x="${G.x0}" y="${-(G.y0 + G.H * G.g)}" width="${G.W * G.g}" height="${G.H * G.g}" style="image-rendering:pixelated"/>`;
+}
+const pts = (p) => p.map((q) => `${q.x.toFixed(0)},${(-q.y).toFixed(0)}`).join(" ");
+function render() {
+  const plan = $("plan");
+  plan.querySelector("svg")?.remove();
+  $("planEmpty").classList.toggle("hidden", !!res);
+  $("tools").classList.toggle("hidden", !res);
+  $("dl").disabled = !res || !downloads;
+  $("dlNote").textContent = !res ? "" : !downloads ? "이 화면에서는 내려받기를 쓸 수 없어요. claude.ai에서 열어주세요." : (STANDALONE || plainDL ? "" : "DXF는 압축(zip) 파일 안에 담겨 내려받아져요. ") + "면수 집계 도구에 이 DXF를 올리면 같은 면수가 나와요.";
+  if (!res) { ["tTotal", "tWall", "tCenter", "tUnits", "tArea"].forEach((id) => $(id).textContent = "–"); $("tCo").textContent = "–"; $("codes").innerHTML = `<tr><td colspan="4" class="muted">배치안이 없어요.</td></tr>`; $("notes").classList.add("hidden"); return; }
+  if (!view) fit();
+  const T = res.totals;
+  $("tTotal").textContent = T.total.toLocaleString(); $("tWall").textContent = T.wall; $("tCenter").textContent = T.center; $("tUnits").textContent = T.units;
+  $("tArea").textContent = Math.round(res.area) + "㎡";
+  $("tCo").textContent = res.checkout ? [res.checkout.kiosks ? `셀프계산대 ${res.checkout.kiosks}대` : "", res.checkout.pos ? `유인 계산대 ${res.checkout.pos}대` : ""].filter(Boolean).join(" + ") : res.opt.checkout ? "자리를 못 찾았어요" : "넣지 않음";
+  const notes = res.notes.slice();
+  if (!res.entranceAuto && !entranceOverride) notes.unshift("입구 문을 찾지 못해 임의로 잡았어요. '입구 다시 지정'으로 바꿔주세요.");
+  $("notes").innerHTML = notes.map((n) => `<div>${esc(n)}</div>`).join("");
+  $("notes").classList.toggle("hidden", !notes.length);
+
+  const sw = view.w / 900;
+  let s = `<svg viewBox="${view.x} ${view.y} ${view.w} ${view.h}" role="img" aria-label="곤돌라 자동 배치 평면"><defs><pattern id="hatch" width="160" height="160" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="50" height="160" fill="var(--mute)" opacity=".6"/></pattern></defs>`;
+  s += floorImage();
+  const byKind = { wall: "", door: "", window: "" };
+  res.segs.forEach((q) => { byKind[q.kind] = (byKind[q.kind] || "") + `M${q.x1.toFixed(0)} ${(-q.y1).toFixed(0)}L${q.x2.toFixed(0)} ${(-q.y2).toFixed(0)}`; });
+  s += `<path d="${byKind.wall}" stroke="var(--wallc)" stroke-width="${sw * 1.1}" fill="none" stroke-linecap="round"/>`;
+  s += `<path d="${byKind.window}" stroke="var(--win)" stroke-width="${sw * 1.3}" fill="none"/>`;
+  s += `<path d="${byKind.door}" stroke="var(--door)" stroke-width="${sw * 1.3}" fill="none"/>`;
+  res.mukt.forEach((m) => { s += `<polygon points="${pts(m.pts)}" fill="url(#hatch)" stroke="var(--mute)" stroke-width="${sw * 0.8}"><title>먹통 ${Math.round(m.w)}mm</title></polygon>`; });
+ (res.spines || (res.spine ? [res.spine] : [])).forEach((sp, k) => {
+    const G = res.grid, X0 = G.x0, X1 = G.x0 + G.W * G.g, Y0 = G.y0, Y1 = G.y0 + G.H * G.g;
+    const r = sp.alongX ? { x: X0, y: -sp.hi, w: X1 - X0, h: sp.w } : { x: sp.lo, y: -Y1, w: sp.w, h: Y1 - Y0 };
+    s += `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="var(--acc)" opacity=".16" mask="url(#flm)"><title>주동선 ${k + 1} · ${sp.w}mm</title></rect>`;
+  });
+  const fillOf = { wall: "var(--gw)", center: "var(--gc)", ge: "var(--ge)" };
+  res.units.forEach((u) => { s += `<polygon points="${pts(u.pts)}" fill="${u.main ? "var(--gm)" : u.kind === "wall" ? fillOf.wall : u.high ? "var(--gc)" : u.kind === "ge" ? fillOf.ge : "var(--gl)"}" stroke="var(--paper)" stroke-width="${sw * 0.7}"><title>${u.code} · ${u.kind === "wall" ? "벽면 1면" : u.kind === "ge" ? "GE 엔드 1면" : "중앙 2면"}${u.main ? " · 주동선 옆" : ""}</title></polygon>`; });
+  if (res.checkout) {
+    s += `<polygon points="${pts(res.checkout.queue)}" fill="var(--co)" opacity=".08"/>`;
+    res.checkout.parts.forEach((p) => {
+      const op = p.name.startsWith("하부장") ? ".45" : "1";
+      s += `<polygon points="${pts(p.pts)}" fill="var(--co)" fill-opacity="${op}" stroke="var(--paper)" stroke-width="${sw * 0.7}"><title>${p.name}</title></polygon>`;
+      (p.extra || []).forEach((q) => { s += `<polygon points="${pts(q)}" fill="var(--co)" fill-opacity=".45" stroke="var(--paper)" stroke-width="${sw * 0.5}"><title>${p.name} 바구니 거치대</title></polygon>`; });
+    });
+  }
+  const e = res.entrance, R = sw * 9;
+  s += `<g><circle cx="${e.x}" cy="${-e.y}" r="${R}" fill="var(--acc)" stroke="var(--paper)" stroke-width="${sw * 1.5}"/><line x1="${e.x}" y1="${-e.y}" x2="${e.x + e.nx * R * 3}" y2="${-(e.y + e.ny * R * 3)}" stroke="var(--acc)" stroke-width="${sw * 2.5}" stroke-linecap="round"/><text x="${e.x + R * 1.4}" y="${-e.y - R * 1.2}" font-size="${sw * 14}" fill="var(--acc)" font-weight="700">입구</text></g>`;
+  s += "</svg>";
+  plan.insertAdjacentHTML("beforeend", s);
+  svg = plan.querySelector("svg");
+
+  const c = new Map();
+  res.units.forEach((u) => { if (!c.has(u.code)) c.set(u.code, { n: 0, f: 0, kind: u.kind }); const x = c.get(u.code); x.n++; x.f += u.faces; });
+  const order = { wall: 0, center: 1, ge: 2 };
+  const rows = [...c.entries()].sort((a, b) => order[a[1].kind] - order[b[1].kind] || a[0].localeCompare(b[0], undefined, { numeric: true }));
+  $("codes").innerHTML = rows.map(([code, x]) => `<tr><td>${code}</td><td>${x.kind === "wall" ? "벽면" : x.kind === "ge" ? "중앙 GE" : "중앙"}</td><td class="n">${x.n}</td><td class="n">${x.f}</td></tr>`).join("")
+    + `<tr class="sum"><td>합계</td><td></td><td class="n">${T.units}</td><td class="n">${T.total}</td></tr>`;
+}
+
+// ---------- interaction ----------
+function toWorld(ev) {
+  const p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY;
+  const q = p.matrixTransform(svg.getScreenCTM().inverse()); return { x: q.x, y: -q.y };
+}
+function mainCount() { return res && res.spines ? Math.max(res.spines.length, $("oMains").value === "auto" ? 1 : +$("oMains").value) : 1; }
+function mainHint() {
+  const n = mainCount();
+  return n > 1 ? `${mainClick + 1}번째 주동선이 지나갈 자리를 클릭하세요 (총 ${n}개, 차례로 클릭). 방향은 '주동선 방향'·'추가 주동선 방향'에서 바꿔요.` : "주동선이 지나갈 자리를 클릭하세요. 방향은 '주동선 방향'에서 바꿔요.";
+}
+function setMode(m) {
+  mode = mode === m ? null : m;
+  if (mode === "main") mainClick = 0;
+  $("mEnt").classList.toggle("on", mode === "ent"); $("mEnt").setAttribute("aria-pressed", mode === "ent");
+  $("mFloor").classList.toggle("on", mode === "floor"); $("mFloor").setAttribute("aria-pressed", mode === "floor");
+  $("mMain").classList.toggle("on", mode === "main"); $("mMain").setAttribute("aria-pressed", mode === "main");
+  $("hint").textContent = mode === "ent" ? "손님이 들어오는 문 위치를 클릭하세요." : mode === "floor" ? "매장(판매 공간) 안쪽 아무 곳이나 클릭하세요." : mode === "main" ? mainHint() : "";
+  $("hint").classList.toggle("hidden", !mode);
+  $("plan").style.cursor = mode ? "crosshair" : "";
+}
+$("mEnt").onclick = () => setMode("ent");
+$("mFloor").onclick = () => setMode("floor");
+$("mMain").onclick = () => setMode("main");
+$("mFit").onclick = () => { view = null; render(); };
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && mode) setMode(mode); });
+
+let drag = null;
+$("plan").addEventListener("pointerdown", (ev) => {
+  if (!svg || ev.target.closest(".tools")) return;
+  drag = { x: ev.clientX, y: ev.clientY, v: Object.assign({}, view), moved: false };
+  $("plan").setPointerCapture(ev.pointerId);
+});
+$("plan").addEventListener("pointermove", (ev) => {
+  if (!drag) return;
+  const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
+  if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
+  if (!drag.moved) return;
+  const r = svg.getBoundingClientRect(), k = Math.max(view.w / r.width, view.h / r.height);
+  view.x = drag.v.x - dx * k; view.y = drag.v.y - dy * k;
+  svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.h}`);
+});
+$("plan").addEventListener("pointerup", (ev) => {
+  if (!drag) return;
+  const moved = drag.moved; drag = null;
+  if (moved || !mode || !svg) return;
+  const p = toWorld(ev);
+  if (mode === "ent") { entranceOverride = p; mainOverride = null; extraMains = []; }
+  else if (mode === "main") {
+    const n = mainCount();
+    if (mainClick === 0) { mainOverride = p; if (n > 1) extraMains = []; } else extraMains[mainClick - 1] = p;
+    mainClick++;
+    if (mainClick < n) { $("hint").textContent = mainHint(); run(); return; } // keep clicking the next one
+    mainClick = 0;
+  } else floorOverride = p;
+  setMode(mode);
+  run();
+});
+$("plan").addEventListener("wheel", (ev) => {
+  if (!svg) return; ev.preventDefault();
+  const p = toWorld(ev), k = ev.deltaY > 0 ? 1.15 : 1 / 1.15;
+  const nw = Math.min(Math.max(view.w * k, 2000), 400000), f = nw / view.w;
+  view.x = p.x - (p.x - view.x) * f; view.y = -p.y - (-p.y - view.y) * f; view.w = nw; view.h *= f;
+  svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.h}`);
+}, { passive: false });
+
+// ---------- download ----------
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function zipOne(fname, bytes) {
+  let crc = 0xffffffff; for (let i = 0; i < bytes.length; i++) crc = CRC[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8); crc = (crc ^ 0xffffffff) >>> 0;
+  const nb = new TextEncoder().encode(fname), n = bytes.length;
+  const lh = new DataView(new ArrayBuffer(30)); [[0, 0x04034b50, 4], [4, 20, 2], [6, 0x0800, 2], [8, 0, 2], [10, 0, 2], [12, 0x21, 2], [14, crc, 4], [18, n, 4], [22, n, 4], [26, nb.length, 2], [28, 0, 2]].forEach(([o, v, z]) => z === 4 ? lh.setUint32(o, v, true) : lh.setUint16(o, v, true));
+  const ch = new DataView(new ArrayBuffer(46)); [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0x0800, 2], [10, 0, 2], [12, 0, 2], [14, 0x21, 2], [16, crc, 4], [20, n, 4], [24, n, 4], [28, nb.length, 2], [30, 0, 2], [32, 0, 2], [34, 0, 2], [36, 0, 2], [38, 0, 4], [42, 0, 4]].forEach(([o, v, z]) => z === 4 ? ch.setUint32(o, v, true) : ch.setUint16(o, v, true));
+  const off = 30 + nb.length + n, cs = 46 + nb.length;
+  const ed = new DataView(new ArrayBuffer(22)); [[0, 0x06054b50, 4], [4, 0, 2], [6, 0, 2], [8, 1, 2], [10, 1, 2], [12, cs, 4], [16, off, 4], [20, 0, 2]].forEach(([o, v, z]) => z === 4 ? ed.setUint32(o, v, true) : ed.setUint16(o, v, true));
+  return new Blob([lh, nb, bytes, ch, nb, ed], { type: "application/zip" });
+}
+$("dl").onclick = async () => {
+  if (!res || !downloads) return;
+  const store = ($("store").value || fileName || "매장").trim();
+  // keep the uploaded file as it is and add the layout on top of it
+  let txt;
+  try { const o = GPlan.appendToOriginal(origBytes, res, GPlan.TEMPLATE); txt = o.parts; if (o.missing.length) console.warn("missing blocks", o.missing); }
+  catch (err) {
+    console.warn("append failed, writing a new file", err);
+    try { txt = [GPlan.toDXFLib(res, GPlan.TEMPLATE).text]; } catch (e2) { txt = [GPlan.toDXF(res)]; }
+  }
+  const name = `${store}_곤돌라_자동배치`;
+  try {
+    // hosted pages can't save .dxf, so the DXF goes inside a zip there
+    const blob = new Blob(txt, { type: "application/dxf" });
+    const direct = STANDALONE || plainDL;
+    const data = direct ? blob : zipOne(`${name}.dxf`, new Uint8Array(await blob.arrayBuffer()));
+    await downloads.save({ filename: direct ? `${name}.dxf` : `${name}.zip`, data });
+    $("dlNote").textContent = direct ? "저장했어요. 면수 집계 도구에 이 파일을 올리면 같은 면수가 나와요." : "저장했어요. 압축을 풀면 DXF가 들어 있어요.";
+  } catch (err) {
+    $("dlNote").textContent = err && err.code === "declined" ? "저장을 취소했어요." : err && err.code === "rate_limited" ? "잠시 후 다시 눌러주세요." : "이 화면에서는 저장할 수 없어요. 브라우저나 컴퓨터에서 열어주세요.";
+  }
+};
+
+if (STANDALONE) {
+  downloads = { save: async ({ filename, data }) => { const a = document.createElement("a"); a.href = URL.createObjectURL(data); a.download = filename; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); return { status: "saved" }; } };
+  $("ver").textContent = "파일 버전"; $("ver").classList.remove("hidden");
+}
+// without the Claude download service (e.g. opened from a public link) fall back to a plain browser download
+const plainDownloads = { save: async ({ filename, data }) => { const a = document.createElement("a"); a.href = URL.createObjectURL(data); a.download = filename; a.rel = "noopener"; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); return { status: "saved" }; } };
+(async () => {
+  if (STANDALONE) return;
+  if (window.claude && window.claude.use) downloads = await window.claude.use("downloads").catch(() => null);
+  if (!downloads) { downloads = plainDownloads; plainDL = true; }
+  render();
+})();
+</script>
+</body>
+</html>

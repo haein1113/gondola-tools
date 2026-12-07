@@ -1,0 +1,1333 @@
+// Auto layout engine: walls + doors DXF -> checkout + gondolas
+(function (root) {
+  const POST = 25;
+  const DEF = {
+    grid: 50,
+    wallH: 26, centerH: 15, highH: 17,
+    aisle: 1100,        // between center runs (min 1000)
+    perim: 1100,        // wall (gondola front) to island (min 1080)
+    cross: 1200,        // cross aisle between runs in one row (min 1000)
+    main: 2000,         // 주동선 width; 0 = none
+    maxGap: 1600,       // no aisle wider than this
+    mainH: 14,          // height of runs lining the 주동선
+    mukt: false,        // draw leftover wall length as 먹통 (off: just leave the margin)
+    head: true,         // a run on the 주동선 axis where it ends, GE facing the aisle
+    headUnits: "auto",  // run length in the band at the 주동선's end (auto = 한 줄 최대 칸수 - 1)
+    attach: true,       // the end of a center run that faces a wall gondola gets no GE (aisle kept)
+    mainAxis: "auto",   // auto | x | y
+    mainPoint: null,    // {x,y} override
+    mains: "auto",      // number of 주동선: auto (500평 이상 2, 900평 이상 3) or 1–4
+    mainsDir: "par",    // extra 주동선: par (parallel to the first) | cross (across it)
+    mainPoints: null,   // [{x,y}] positions for the extra 주동선 (manual)
+    maxUnits: 8,        // modules per center run
+    geSize: 9,          // GE end width: 9 (GE-9, 900) | 7 (GE-7, 700)
+    colAlign: true,     // line the rows and the 주동선 up with the column grid
+    ge: true,
+    orient: "mix",      // mix (zones may differ) | auto (one direction) | h | v
+    checkout: true, kiosks: 4, pos: 1,
+    entranceClear: 2500, doorClear: 1200,
+    entrance: null,     // {x,y} override
+    floorPoint: null,   // {x,y} pick sales floor
+    gapClose: 2000,     // close wall gaps up to this width when finding the floor
+  };
+  const WALL_D = 470, CEN_D = 890, GE_D = 470;
+
+  // ---------- geometry extraction ----------
+  const DOOR_RE = /door|도어|출입문|방화문|자동문|^문$/i;
+  const WIN_RE = /window|윈도우|유리|glass|창호|샷시|섀시|커튼월|^wid$|_win\b|fl_win/i;
+  const WALL_RE = /벽|wall|기둥|column|col$/i;
+  const FLOOR_RE = /바닥|tile|타일/i;
+  const COL_RE = /^col|[$_ -]col$|기둥|column|stel|steel/i;
+  const ENTRY_RE = /자동문|입구|entrance|entry|main.?door/i;
+  const SKIP_LAYER_RE = /dim|치수|text|글씨|해치|hatch|카테고리|^defpoints$|중앙선/i;
+  function extract(dxf) {
+    const segs = [], labels = [];
+    const layers = (dxf.tables && dxf.tables.layer && dxf.tables.layer.layers) || {};
+    const hidden = (l) => { const L = layers[l]; return L && (L.visible === false || L.frozen); };
+    const blocks = dxf.blocks || {};
+    const id = (p) => p;
+    function arcPts(c, r, a0, a1, xf) {
+      let da = a1 - a0; while (da <= 0) da += Math.PI * 2;
+      const n = Math.max(4, Math.ceil(da / (Math.PI / 12)));
+      const pts = []; for (let i = 0; i <= n; i++) { const a = a0 + da * i / n; pts.push(xf({ x: c.x + r * Math.cos(a), y: c.y + r * Math.sin(a) })); }
+      return pts;
+    }
+    let curEntry = false;
+    function poly(pts, closed, layer, kind) {
+      const x = curEntry ? { entry: true } : null;
+      for (let i = 0; i + 1 < pts.length; i++) segs.push(Object.assign({ x1: pts[i].x, y1: pts[i].y, x2: pts[i + 1].x, y2: pts[i + 1].y, layer, kind }, x));
+      if (closed && pts.length > 2) segs.push(Object.assign({ x1: pts[pts.length - 1].x, y1: pts[pts.length - 1].y, x2: pts[0].x, y2: pts[0].y, layer, kind }, x));
+    }
+    function bulgePts(vs, closed) {
+      const out = [];
+      const n = vs.length;
+      for (let i = 0; i < n; i++) {
+        const a = vs[i]; out.push({ x: a.x, y: a.y });
+        const b = vs[(i + 1) % n];
+        if (a.bulge && (i + 1 < n || closed)) {
+          const th = 4 * Math.atan(a.bulge), dx = b.x - a.x, dy = b.y - a.y, ch = Math.hypot(dx, dy);
+          if (ch > 0) {
+            const r = ch / (2 * Math.sin(th / 2)), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+            const h = r * Math.cos(th / 2), cx = mx - dy / ch * h, cy = my + dx / ch * h;
+            const a0 = Math.atan2(a.y - cy, a.x - cx), steps = Math.max(2, Math.ceil(Math.abs(th) / (Math.PI / 12)));
+            for (let k = 1; k < steps; k++) { const t = a0 + th * k / steps; out.push({ x: cx + Math.abs(r) * Math.cos(t), y: cy + Math.abs(r) * Math.sin(t) }); }
+          }
+        }
+      }
+      return out;
+    }
+    function walk(ents, xf, inhLayer, inhKind, depth, inhEntry) {
+      for (const e of ents || []) {
+        let layer = e.layer === "0" && inhLayer ? inhLayer : e.layer;
+        if (hidden(e.layer)) continue;
+        // the entity's own layer wins: glass and wall lines inside a door block stay glass / wall
+        const own = e.layer || "";
+        // floor-finish outlines (바닥타일) bound areas like a rest zone but are not walls to stand gondolas on
+        // free-standing columns block fixtures but don't take wall gondolas
+        let kind = COL_RE.test(own) || COL_RE.test(inhLayer || "") ? "column" : FLOOR_RE.test(own) ? "floor" : DOOR_RE.test(own) ? "door" : WIN_RE.test(own) ? "window" : WALL_RE.test(own) ? "wall" : (inhKind || (DOOR_RE.test(layer || "") ? "door" : WIN_RE.test(layer || "") ? "window" : "wall"));
+        if (SKIP_LAYER_RE.test(layer || "") && kind === "wall") continue;
+        const entry = inhEntry || false;
+        const t = e.type;
+        curEntry = entry;
+        if ((t === "TEXT" || t === "MTEXT") && /입\s*구|entrance/i.test(String(e.text || "").replace(/\\[A-Za-z][^;]*;|[{}]/g, "")) && !/출\s*입\s*금지/.test(e.text || "")) {
+          const p0 = e.startPoint || e.position; if (p0) labels.push(xf(p0));
+        }
+        if (t === "LINE") { const v = e.vertices; if (v && v.length >= 2) poly([xf(v[0]), xf(v[1])], false, layer, kind); }
+        else if (t === "LWPOLYLINE" || t === "POLYLINE") {
+          if (e.is3dPolygonMesh || e.isPolyfaceMesh) continue;
+          const vs = (e.vertices || []).filter((v) => isFinite(v.x) && isFinite(v.y));
+          if (vs.length < 2) continue;
+          let k2 = kind;
+          if (e.shape && kind === "wall" && vs.length <= 8) {
+            const pp = vs.map(xf); const xs = pp.map((q) => q.x), ys = pp.map((q) => q.y);
+            if (Math.max(...xs) - Math.min(...xs) < 1300 && Math.max(...ys) - Math.min(...ys) < 1300) k2 = "column";
+          }
+          poly(bulgePts(vs, e.shape).map(xf), e.shape, layer, k2);
+        }
+        else if (t === "ARC") poly(arcPts(e.center, e.radius, e.startAngle, e.endAngle, xf), false, layer, kind);
+        else if (t === "CIRCLE") poly(arcPts(e.center, e.radius, 0, Math.PI * 2, xf), true, layer, kind);
+        else if (t === "SOLID" && e.points) { const p = e.points.filter(Boolean); if (p.length >= 3) poly([p[0], p[1], p[3] || p[2], p[2]].map(xf), true, layer, kind); }
+        else if (t === "INSERT" && depth < 8) {
+          const b = blocks[e.name]; if (!b) continue;
+          if (/^\*/.test(e.name) && !/^\*U/i.test(e.name)) continue; // dimension blocks etc.
+          const bk = COL_RE.test(e.name) ? "column" : DOOR_RE.test(e.name) ? "door" : WIN_RE.test(e.name) ? "window" : kind;
+          const ent2 = entry || ENTRY_RE.test(e.name);
+          const base = b.position || { x: 0, y: 0 };
+          const sx = e.xScale || 1, sy = e.yScale || 1, r = (e.rotation || 0) * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+          const pos = e.position || { x: 0, y: 0 };
+          const cols = Math.max(1, e.columnCount || 1), rows = Math.max(1, e.rowCount || 1);
+          for (let ci = 0; ci < cols; ci++) for (let ri = 0; ri < rows; ri++) {
+            const ox = ci * (e.columnSpacing || 0), oy = ri * (e.rowSpacing || 0);
+            const lx = (p) => { const x = (p.x - base.x) * sx + ox, y = (p.y - base.y) * sy + oy; return xf({ x: pos.x + x * c - y * s, y: pos.y + x * s + y * c }); };
+            walk(b.entities, lx, layer, bk === "wall" ? inhKind : bk, depth + 1, ent2);
+          }
+        }
+      }
+    }
+    walk(dxf.entities, id, null, null, 0);
+    const out = segs.filter((s) => isFinite(s.x1 + s.y1 + s.x2 + s.y2));
+    out.entryLabels = labels.filter((p) => isFinite(p.x + p.y));
+    return out;
+  }
+
+  function dropFrame(segs) {
+    // remove drawing frames: long segments lying on the overall bbox
+    for (let it = 0; it < 3; it++) {
+      const b = bboxSegs(segs); if (!b) return segs;
+      const W = b.x1 - b.x0, H = b.y1 - b.y0, tol = Math.max(W, H) * 0.002 + 1;
+      const onEdge = (s) => {
+        const L = Math.hypot(s.x2 - s.x1, s.y2 - s.y1);
+        if (Math.abs(s.y1 - s.y2) < tol && L > W * 0.5 && (Math.abs(s.y1 - b.y0) < tol || Math.abs(s.y1 - b.y1) < tol)) return true;
+        if (Math.abs(s.x1 - s.x2) < tol && L > H * 0.5 && (Math.abs(s.x1 - b.x0) < tol || Math.abs(s.x1 - b.x1) < tol)) return true;
+        return false;
+      };
+      // only a real drawing frame (long lines on at least three sides of the bbox) is dropped;
+      // a store wall that happens to be the outermost line stays
+      const sides = new Set();
+      segs.forEach((s) => { if (!onEdge(s)) return; if (Math.abs(s.y1 - s.y2) < tol) sides.add(Math.abs(s.y1 - b.y0) < tol ? "b" : "t"); else sides.add(Math.abs(s.x1 - b.x0) < tol ? "l" : "r"); });
+      if (sides.size < 3) return segs;
+      const n = segs.filter((s) => !onEdge(s));
+      if (n.length === segs.length) return segs;
+      segs = n;
+    }
+    return segs;
+  }
+  function bboxSegs(segs) {
+    if (!segs.length) return null;
+    // robust bbox: ignore far outliers (2nd/98th percentile then pad)
+    const xs = [], ys = [];
+    segs.forEach((s) => { xs.push(s.x1, s.x2); ys.push(s.y1, s.y2); });
+    xs.sort((a, b) => a - b); ys.sort((a, b) => a - b);
+    return { x0: xs[0], x1: xs[xs.length - 1], y0: ys[0], y1: ys[ys.length - 1] };
+  }
+
+  // ---------- raster helpers ----------
+  function Grid(b, g) {
+    const pad = 3000;
+    const x0 = Math.floor((b.x0 - pad) / g) * g, y0 = Math.floor((b.y0 - pad) / g) * g;
+    const W = Math.ceil((b.x1 + pad - x0) / g) + 1, H = Math.ceil((b.y1 + pad - y0) / g) + 1;
+    return { x0, y0, W, H, g, N: W * H,
+      ix: (x) => Math.floor((x - x0) / g), iy: (y) => Math.floor((y - y0) / g),
+      cx: (i) => x0 + (i + 0.5) * g, cy: (j) => y0 + (j + 0.5) * g };
+  }
+  function rasterSegs(G, segs, filter) {
+    const m = new Uint8Array(G.N);
+    for (const s of segs) {
+      if (filter && !filter(s)) continue;
+      const L = Math.hypot(s.x2 - s.x1, s.y2 - s.y1), n = Math.max(1, Math.ceil(L / (G.g * 0.5)));
+      for (let k = 0; k <= n; k++) {
+        const x = s.x1 + (s.x2 - s.x1) * k / n, y = s.y1 + (s.y2 - s.y1) * k / n;
+        const i = G.ix(x), j = G.iy(y);
+        if (i >= 0 && j >= 0 && i < G.W && j < G.H) m[j * G.W + i] = 1;
+      }
+    }
+    return m;
+  }
+  // exact Euclidean distance transform (cells) to nearest set cell
+  function edt(G, mask) {
+    const { W, H } = G, INF = 1e12;
+    const f = new Float64Array(Math.max(W, H)), d = new Float64Array(Math.max(W, H)), v = new Int32Array(Math.max(W, H)), z = new Float64Array(Math.max(W, H) + 1);
+    const out = new Float64Array(W * H);
+    for (let i = 0; i < W * H; i++) out[i] = mask[i] ? 0 : INF;
+    const pass = (n, get, set) => {
+      for (let q = 0; q < n; q++) f[q] = get(q);
+      let k = 0; v[0] = 0; z[0] = -INF; z[1] = INF;
+      for (let q = 1; q < n; q++) {
+        let s;
+        while (true) { const p = v[k]; s = ((f[q] + q * q) - (f[p] + p * p)) / (2 * q - 2 * p); if (s <= z[k]) { k--; if (k < 0) { k = 0; break; } } else break; }
+        k++; v[k] = q; z[k] = s; z[k + 1] = INF;
+      }
+      k = 0;
+      for (let q = 0; q < n; q++) { while (z[k + 1] < q) k++; const p = v[k]; d[q] = (q - p) * (q - p) + f[p]; }
+      for (let q = 0; q < n; q++) set(q, d[q]);
+    };
+    for (let x = 0; x < W; x++) pass(H, (y) => out[y * W + x], (y, val) => { out[y * W + x] = val; });
+    for (let y = 0; y < H; y++) pass(W, (x) => out[y * W + x], (x, val) => { out[y * W + x] = val; });
+    for (let i = 0; i < W * H; i++) out[i] = Math.sqrt(out[i]);
+    return out;
+  }
+  function flood(G, pass, seeds) {
+    const m = new Uint8Array(G.N), st = [];
+    for (const s of seeds) if (pass[s] && !m[s]) { m[s] = 1; st.push(s); }
+    while (st.length) {
+      const c = st.pop(), x = c % G.W, y = (c / G.W) | 0;
+      const nb = [x > 0 ? c - 1 : -1, x < G.W - 1 ? c + 1 : -1, y > 0 ? c - G.W : -1, y < G.H - 1 ? c + G.W : -1];
+      for (const n of nb) if (n >= 0 && pass[n] && !m[n]) { m[n] = 1; st.push(n); }
+    }
+    return m;
+  }
+  function components(G, mask) {
+    const lab = new Int32Array(G.N).fill(-1), comps = [];
+    for (let s = 0; s < G.N; s++) {
+      if (!mask[s] || lab[s] >= 0) continue;
+      const id = comps.length, st = [s]; lab[s] = id; let n = 0, border = false;
+      while (st.length) {
+        const c = st.pop(), x = c % G.W, y = (c / G.W) | 0; n++;
+        if (x === 0 || y === 0 || x === G.W - 1 || y === G.H - 1) border = true;
+        const nb = [x > 0 ? c - 1 : -1, x < G.W - 1 ? c + 1 : -1, y > 0 ? c - G.W : -1, y < G.H - 1 ? c + G.W : -1];
+        for (const q of nb) if (q >= 0 && mask[q] && lab[q] < 0) { lab[q] = id; st.push(q); }
+      }
+      comps.push({ id, n, border });
+    }
+    return { lab, comps };
+  }
+
+  // ---------- wall fit (rules from 따미) ----------
+  function fitWall(L, mods, independent, margin = 50, maxrun = 5) {
+    let best = null;
+    const mm = mods.slice().sort((a, b) => b - a);
+    for (let n = 1; n < 60; n++) {
+      if (Math.min(...mm) * n + POST > L) break;
+      // combos with replacement
+      const rec = (start, left, acc) => {
+        if (left === 0) { consider(acc.slice()); return; }
+        for (let i = start; i < mm.length; i++) { acc.push(mm[i]); rec(i, left - 1, acc); acc.pop(); }
+      };
+      const consider = (combo) => {
+        const sum = combo.reduce((a, b) => a + b, 0);
+        let length, extra = 0;
+        if (independent) length = sum + POST * n;
+        else {
+          const runs = Math.ceil(n / maxrun);
+          length = sum + POST * runs;
+          const left = L - length; if (left < margin) return;
+          extra = Math.min(Math.floor((left - margin) / POST), (n - 1) - (runs - 1));
+          length += extra * POST;
+        }
+        const left = L - length; if (left < margin) return;
+        const key = [left, -sum, n];
+        if (!best || key[0] < best.key[0] || (key[0] === best.key[0] && (key[1] < best.key[1] || (key[1] === best.key[1] && key[2] < best.key[2])))) best = { key, combo, extra, length };
+      };
+      if (n > 14 && mm.length > 1) {
+        // large n: greedy family (mostly 900) to keep it fast
+        for (let a = 0; a <= Math.min(n, 3); a++) for (let b2 = 0; b2 + a <= Math.min(n, 3); b2++) {
+          const combo = []; for (let i = 0; i < n - a - b2; i++) combo.push(mm[0]); for (let i = 0; i < a; i++) combo.push(mm[1]); if (mm[2]) for (let i = 0; i < b2; i++) combo.push(mm[2]);
+          consider(combo);
+        }
+      } else rec(0, n, []);
+    }
+    if (!best) return null;
+    const combo = best.combo.slice().sort((a, b) => b - a), n = combo.length;
+    const joints = new Array(Math.max(0, n - 1)).fill(independent);
+    if (!independent) {
+      for (let i = 0; i < n - 1; i++) if ((i + 1) % maxrun === 0) joints[i] = true;
+      const free = []; for (let i = 0; i < n - 1; i++) if (!joints[i]) free.push(i);
+      for (let k = 0; k < best.extra; k++) joints[free[Math.floor((k + 0.5) * free.length / best.extra)]] = true;
+    }
+    return { mods: combo, joints, length: best.length };
+  }
+
+  // best module combination for a center run with available length A (sum of modules + POST <= A)
+  function fillCenter(A, maxUnits) {
+    let best = null;
+    for (let n = 1; n <= maxUnits; n++) for (let a = 0; a <= n; a++) for (let b = 0; a + b <= n; b++) {
+      const c = n - a - b, sum = 900 * a + 700 * b + 600 * c;
+      if (sum + POST > A) continue;
+      const key = [sum, -n];
+      if (!best || key[0] > best.key[0] || (key[0] === best.key[0] && key[1] > best.key[1])) best = { key, mods: [].concat(Array(a).fill(900), Array(b).fill(700), Array(c).fill(600)) };
+    }
+    return best ? best.mods : null;
+  }
+
+  // ---------- main ----------
+  function plan(dxf, opt) {
+    opt = Object.assign({}, DEF, opt || {});
+    // every aisle width stays between 1000 and the maximum gap (default 1600)
+    const MAXG = Math.max(1000, opt.maxGap || 1600), clampG = (v) => Math.min(MAXG, Math.max(1000, v));
+    opt.aisle = clampG(opt.aisle); opt.cross = clampG(opt.cross); opt.perim = clampG(opt.perim);
+    if (opt.main) opt.main = Math.min(3000, Math.max(1500, opt.main)); // 주동선 1500~3000
+    const GE_W = opt.geSize === 7 ? 725 : 925, GE_N = opt.geSize === 7 ? 7 : 9;
+    let g = opt.grid;
+    let segs = opt.segs || extract(dxf);
+    let entryLabels = segs.entryLabels || [];
+    if (opt.layerKind) segs = segs.filter((x) => opt.layerKind[x.layer] !== "ignore").map((x) => opt.layerKind[x.layer] && opt.layerKind[x.layer] !== x.kind ? Object.assign({}, x, { kind: opt.layerKind[x.layer] }) : x);
+    if (!segs.length) throw new Error("도면에서 선을 찾지 못했어요.");
+    segs = dropFrame(segs);
+    let b = bboxSegs(segs);
+    let unit = 1;
+    if (Math.max(b.x1 - b.x0, b.y1 - b.y0) < 500) { // drawn in meters
+      unit = 1000; entryLabels = entryLabels.map((p) => ({ x: p.x * 1000, y: p.y * 1000 })); segs = segs.map((s) => Object.assign({}, s, { x1: s.x1 * 1000, y1: s.y1 * 1000, x2: s.x2 * 1000, y2: s.y2 * 1000 })); b = bboxSegs(segs);
+    }
+    if (!opt.gridFixed && (b.x1 - b.x0) * (b.y1 - b.y0) > 2.5e9) { g = 100; opt.grid = 100; } // big stores: coarser grid keeps it quick
+    const G = Grid(b, g);
+    const O = rasterSegs(G, segs);
+    const r = Math.round((opt.gapClose || 2000) / 2 / g);
+    const dO = edt(G, O);
+    const passE = new Uint8Array(G.N); for (let i = 0; i < G.N; i++) passE[i] = dO[i] > r ? 1 : 0;
+    const seeds = []; for (let x = 0; x < G.W; x++) { seeds.push(x, (G.H - 1) * G.W + x); } for (let y = 0; y < G.H; y++) { seeds.push(y * G.W, y * G.W + G.W - 1); }
+    const E = flood(G, passE, seeds);
+    const dE = edt(G, E);
+    const F = new Uint8Array(G.N); for (let i = 0; i < G.N; i++) F[i] = (dE[i] > r && !O[i]) ? 1 : 0;
+    // separate rooms: erode 600
+    const notF = new Uint8Array(G.N); for (let i = 0; i < G.N; i++) notF[i] = F[i] ? 0 : 1;
+    const dNF = edt(G, notF);
+    const er = Math.round(500 / g);
+    const Fe = new Uint8Array(G.N); for (let i = 0; i < G.N; i++) Fe[i] = dNF[i] > er ? 1 : 0;
+    const { lab, comps } = components(G, Fe);
+    const cand = comps.filter((c) => !c.border).sort((a, b2) => b2.n - a.n);
+    if (!cand.length) throw new Error("닫힌 매장 공간을 찾지 못했어요. 벽 선이 끊겨 있는지 확인해주세요.");
+    let main = cand[0];
+    if (opt.floorPoint) {
+      const i0 = G.ix(opt.floorPoint.x), j0 = G.iy(opt.floorPoint.y);
+      let bd = Infinity;
+      for (let j = Math.max(0, j0 - 60); j < Math.min(G.H, j0 + 60); j++) for (let i = Math.max(0, i0 - 60); i < Math.min(G.W, i0 + 60); i++) {
+        const l = lab[j * G.W + i]; if (l < 0 || comps[l].border) continue; const d = (i - i0) ** 2 + (j - j0) ** 2; if (d < bd) { bd = d; main = comps[l]; }
+      }
+    }
+    const C = new Uint8Array(G.N); for (let i = 0; i < G.N; i++) C[i] = lab[i] === main.id ? 1 : 0;
+    const dC = edt(G, C);
+    const S = new Uint8Array(G.N); for (let i = 0; i < G.N; i++) S[i] = (F[i] && dC[i] <= er + 1) ? 1 : 0;
+    const area = S.reduce((a, v) => a + v, 0) * g * g / 1e6;
+
+    const inS = (x, y) => { const i = G.ix(x), j = G.iy(y); return i >= 0 && j >= 0 && i < G.W && j < G.H && S[j * G.W + i] === 1; };
+    const dE_mm = (x, y) => { const i = G.ix(x), j = G.iy(y); if (i < 0 || j < 0 || i >= G.W || j >= G.H) return 0; return dE[j * G.W + i] * g; };
+
+    // ---------- doors ----------
+    const dsegs = segs.filter((s) => s.kind === "door");
+    const par = dsegs.map((_, i) => i), find = (i) => (par[i] === i ? i : (par[i] = find(par[i])));
+    const near = (a, b2) => Math.min(Math.hypot(a.x1 - b2.x1, a.y1 - b2.y1), Math.hypot(a.x1 - b2.x2, a.y1 - b2.y2), Math.hypot(a.x2 - b2.x1, a.y2 - b2.y1), Math.hypot(a.x2 - b2.x2, a.y2 - b2.y2)) < 150;
+    // bucket by coarse grid to keep O(n)
+    const bucket = new Map(), key = (x, y) => Math.floor(x / 500) + "," + Math.floor(y / 500);
+    dsegs.forEach((s, i) => [[s.x1, s.y1], [s.x2, s.y2]].forEach(([x, y]) => { const k = key(x, y); if (!bucket.has(k)) bucket.set(k, []); bucket.get(k).push(i); }));
+    dsegs.forEach((s, i) => [[s.x1, s.y1], [s.x2, s.y2]].forEach(([x, y]) => {
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+        const k = (Math.floor(x / 500) + dx) + "," + (Math.floor(y / 500) + dy);
+        for (const j of bucket.get(k) || []) if (j !== i && near(s, dsegs[j])) par[find(i)] = find(j);
+      }
+    }));
+    const groups = new Map();
+    dsegs.forEach((s, i) => { const r0 = find(i); if (!groups.has(r0)) groups.set(r0, []); groups.get(r0).push(s); });
+    const winSegs = segs.filter((s) => s.kind === "window");
+    let doors = [];
+    for (const gs of groups.values()) {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      gs.forEach((s) => { x0 = Math.min(x0, s.x1, s.x2); x1 = Math.max(x1, s.x1, s.x2); y0 = Math.min(y0, s.y1, s.y2); y1 = Math.max(y1, s.y1, s.y2); });
+      const w = Math.max(x1 - x0, y1 - y0);
+      if (w < 500 || w > 8000) continue;
+      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+      doors.push({ x0, y0, x1, y1, cx, cy, w, entry: gs.some((q) => q.entry) });
+    }
+    // automatic-door / entrance blocks become an entrance candidate whatever layers they use
+    {
+      const es = segs.filter((q) => q.entry);
+      if (es.length) {
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        es.forEach((q) => { x0 = Math.min(x0, q.x1, q.x2); x1 = Math.max(x1, q.x1, q.x2); y0 = Math.min(y0, q.y1, q.y2); y1 = Math.max(y1, q.y1, q.y2); });
+        if (Math.max(x1 - x0, y1 - y0) < 12000) doors.push({ x0, y0, x1, y1, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: Math.max(x1 - x0, y1 - y0), entry: true });
+      }
+    }
+    // nearest S point and exterior proximity
+    function nearestS(x, y, maxR) {
+      const i0 = G.ix(x), j0 = G.iy(y), R = Math.ceil(maxR / g);
+      let best = null, bd = Infinity;
+      for (let j = Math.max(0, j0 - R); j <= Math.min(G.H - 1, j0 + R); j++) for (let i = Math.max(0, i0 - R); i <= Math.min(G.W - 1, i0 + R); i++) {
+        if (!S[j * G.W + i]) continue; const d = (i - i0) ** 2 + (j - j0) ** 2; if (d < bd) { bd = d; best = { x: G.cx(i), y: G.cy(j) }; }
+      }
+      return best ? Object.assign(best, { d: Math.sqrt(bd) * g }) : null;
+    }
+    doors.forEach((d) => {
+      const p = nearestS(d.cx, d.cy, d.entry ? 4000 : 2500); d.sp = p; d.toS = p ? p.d : Infinity;
+      d.ext = Math.min(dE_mm(d.x0, d.y0), dE_mm(d.x1, d.y1), dE_mm(d.cx, d.cy), dE_mm(d.x0, d.y1), dE_mm(d.x1, d.y0));
+      d.win = winSegs.some((s) => Math.hypot((s.x1 + s.x2) / 2 - d.cx, (s.y1 + s.y2) / 2 - d.cy) < 3500);
+    });
+    doors = doors.filter((d) => d.toS < (d.entry ? 4000 : 700));
+    let entrance = null, entranceAuto = false;
+    if (opt.entrance) {
+      const p = nearestS(opt.entrance.x, opt.entrance.y, 6000);
+      if (p) entrance = { x: p.x, y: p.y, door: null };
+    }
+    if (!entrance && entryLabels.length) {
+      // a "입구" label drawn on the plan decides the entrance
+      for (const l of entryLabels) { const p = nearestS(l.x, l.y, 6000); if (p && (!entrance || p.d < entrance.d0)) entrance = { x: p.x, y: p.y, door: doors.find((d) => Math.hypot(d.cx - p.x, d.cy - p.y) < 3000) || null, d0: p.d, label: true }; }
+      if (entrance) entranceAuto = true;
+    }
+    if (!entrance) {
+      const ent = doors.filter((d) => d.entry), ext = doors.filter((d) => d.ext < 2500);
+      const pool = ent.length ? ent : ext.length ? ext : doors;
+      const sc = (d) => d.w + (d.win ? 1500 : 0) + (d.entry ? 20000 : 0) - d.ext * 0.3;
+      pool.sort((a, b2) => sc(b2) - sc(a));
+      if (pool.length) { entrance = { x: pool[0].sp.x, y: pool[0].sp.y, door: pool[0] }; entranceAuto = true; }
+    }
+    if (!entrance) {
+      // fallback: S cell closest to window segments, else lowest S cell
+      let best = null;
+      for (let j = 0; j < G.H && !best; j++) for (let i = 0; i < G.W; i++) if (S[j * G.W + i]) { best = { x: G.cx(i), y: G.cy(j) }; break; }
+      entrance = { x: best.x, y: best.y, door: null, guessed: true };
+    }
+    // inward normal at entrance
+    {
+      let sx = 0, sy = 0, n = 0; const R = Math.round(2500 / g), i0 = G.ix(entrance.x), j0 = G.iy(entrance.y);
+      for (let j = j0 - R; j <= j0 + R; j++) for (let i = i0 - R; i <= i0 + R; i++) {
+        if (i < 0 || j < 0 || i >= G.W || j >= G.H || !S[j * G.W + i]) continue;
+        if ((i - i0) ** 2 + (j - j0) ** 2 > R * R) continue; sx += i - i0; sy += j - j0; n++;
+      }
+      let nx = sx, ny = sy; const L = Math.hypot(nx, ny) || 1; nx /= L; ny /= L;
+      if (Math.abs(nx) > Math.cos(25 * Math.PI / 180)) { nx = Math.sign(nx); ny = 0; } else if (Math.abs(ny) > Math.cos(25 * Math.PI / 180)) { ny = Math.sign(ny); nx = 0; }
+      entrance.nx = nx; entrance.ny = ny;
+    }
+
+    // ---------- occupancy ----------
+    const occ = new Uint8Array(G.N); // 1 = fixture, 2 = reserved (clearance)
+    const wallCell = new Uint8Array(G.N);
+    const markPoly = (pts, val) => {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      pts.forEach((p) => { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); });
+      for (let j = Math.max(0, G.iy(y0)); j <= Math.min(G.H - 1, G.iy(y1)); j++) for (let i = Math.max(0, G.ix(x0)); i <= Math.min(G.W - 1, G.ix(x1)); i++) {
+        if (inPoly(G.cx(i), G.cy(j), pts)) { const k = j * G.W + i; if (val === 1 || !occ[k]) occ[k] = val; }
+      }
+    };
+    const markCircle = (x, y, R, val) => {
+      for (let j = Math.max(0, G.iy(y - R)); j <= Math.min(G.H - 1, G.iy(y + R)); j++) for (let i = Math.max(0, G.ix(x - R)); i <= Math.min(G.W - 1, G.ix(x + R)); i++) {
+        if ((G.cx(i) - x) ** 2 + (G.cy(j) - y) ** 2 <= R * R) { const k = j * G.W + i; if (!occ[k]) occ[k] = val; }
+      }
+    };
+    const polyFree = (pts, allowReserved) => {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      pts.forEach((p) => { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); });
+      for (let j = Math.max(0, G.iy(y0)); j <= Math.min(G.H - 1, G.iy(y1)); j++) for (let i = Math.max(0, G.ix(x0)); i <= Math.min(G.W - 1, G.ix(x1)); i++) {
+        if (!inPoly(G.cx(i), G.cy(j), pts)) continue; const k = j * G.W + i;
+        if (!S[k] || O[k] || occ[k] === 1 || (!allowReserved && occ[k] === 2)) return false;
+      }
+      return true;
+    };
+    // entrance + doors clearance
+    markCircle(entrance.x, entrance.y, opt.entranceClear, 2);
+    // other doors: keep only the door's own swing area clear (its leaf and arc), so the wall beside it stays usable
+    const markRect = (x0, y0, x1, y1, val) => { for (let j = Math.max(0, G.iy(y0)); j <= Math.min(G.H - 1, G.iy(y1)); j++) for (let i = Math.max(0, G.ix(x0)); i <= Math.min(G.W - 1, G.ix(x1)); i++) { const k = j * G.W + i; if (!occ[k]) occ[k] = val; } };
+    doors.forEach((d) => { if (entrance.door === d) return; markRect(d.x0 - 100, d.y0 - 100, d.x1 + 100, d.y1 + 100, 2); });
+
+    const units = [], mukt = [], notes = [];
+    const rect = (cx, cy, ux, uy, w, d) => { const vx = -uy, vy = ux; return [
+      { x: cx - ux * w / 2 - vx * d / 2, y: cy - uy * w / 2 - vy * d / 2 }, { x: cx + ux * w / 2 - vx * d / 2, y: cy + uy * w / 2 - vy * d / 2 },
+      { x: cx + ux * w / 2 + vx * d / 2, y: cy + uy * w / 2 + vy * d / 2 }, { x: cx - ux * w / 2 + vx * d / 2, y: cy - uy * w / 2 + vy * d / 2 }]; };
+
+    // ---------- checkout ----------
+    let checkout = null;
+    if (opt.checkout) {
+      // self checkouts: 300평대 4, 500평대 6, 800평대 8 (auto), in pairs; staffed counters (pos700) 800 after them
+      const py = area / 3.3058;
+      let K = opt.kiosks === "auto" || opt.kiosks == null ? (py < 400 ? 4 : py < 650 ? 6 : 8) : Math.max(0, opt.kiosks | 0);
+      let Pn = Math.max(0, opt.pos | 0); if (!K && !Pn) Pn = 1;
+      const KW = 1200, KD = 1100, PAIRGAP = 400, POSW = 1600, POSD = 1900, PGAP = 300, POSGAP = 800;
+      const pairs = Math.ceil(K / 2);
+      const W = K * KW + Math.max(0, pairs - 1) * PAIRGAP + (K && Pn ? POSGAP : 0) + Pn * POSW + Math.max(0, Pn - 1) * PGAP, D = Math.max(K ? KD : 0, Pn ? POSD : 0), Q = 1500;
+      // candidates: box with its back against a wall, as close to the entrance as possible
+      const cands = [];
+      const R = 16000;
+      // real layouts put the checkout on the store side of the entrance (toward the middle), not into the corner
+      let scx = 0, scy = 0, sn = 0; for (let j = 0; j < G.H; j += 2) for (let i = 0; i < G.W; i += 2) if (S[j * G.W + i]) { scx += G.cx(i); scy += G.cy(j); sn++; }
+      scx /= sn || 1; scy /= sn || 1;
+      for (let y = entrance.y - R; y <= entrance.y + R; y += 200) for (let x = entrance.x - R; x <= entrance.x + R; x += 200) {
+        const dist = Math.hypot(x - entrance.x, y - entrance.y);
+        if (dist > R || dist < opt.entranceClear + D / 2 || !inS(x, y)) continue;
+        for (const [ux, uy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+          const fx = -uy, fy = ux; // front normal
+          let wall = 0, n = 0;
+          for (let t = -W / 2 + 100; t <= W / 2 - 100; t += 300) { n++; const px = x + ux * t - fx * (D / 2 + 200), py = y + uy * t - fy * (D / 2 + 200); if (!inS(px, py)) wall++; }
+          if (wall / n < 0.8) continue;
+          cands.push({ x, y, ux, uy, fx, fy, dist: dist + 0.3 * Math.hypot(x - scx, y - scy) });
+        }
+      }
+      cands.sort((p1, p2) => p1.dist - p2.dist);
+      let best = null;
+      for (const c of cands.slice(0, 4000)) {
+        // slide toward the wall so the back sits ~150mm off it
+        let cx = c.x, cy = c.y, k = 0;
+        while (k < 10 && inS(cx - c.fx * (D / 2 + 150), cy - c.fy * (D / 2 + 150))) { cx -= c.fx * 50; cy -= c.fy * 50; k++; }
+        for (let off = 0; off <= 1200 && !best; off += 100) {
+          const bx = cx + c.fx * off, by = cy + c.fy * off;
+          const box = rect(bx, by, c.ux, c.uy, W, D);
+          const qbox = rect(bx + c.fx * (D / 2 + Q / 2), by + c.fy * (D / 2 + Q / 2), c.ux, c.uy, W, Q);
+          if (polyFree(box, false) && polyFree(qbox, true)) best = { cx: bx, cy: by, ux: c.ux, uy: c.uy, fx: c.fx, fy: c.fy, W, D, box, qbox, back: rect(bx - c.fx * (D / 2 + (off + 250) / 2), by - c.fy * (D / 2 + (off + 250) / 2), c.ux, c.uy, W, off + 250) };
+        }
+        if (best) break;
+      }
+      if (best) {
+        const parts = [];
+        // row frame: u along the row, f toward customers, origin at the back-left corner
+        const ox = best.cx - best.ux * best.W / 2 - best.fx * D / 2, oy = best.cy - best.uy * best.W / 2 - best.fy * D / 2;
+        const P = (u, f) => ({ x: ox + best.ux * u + best.fx * f, y: oy + best.uy * u + best.fy * f });
+        const R4 = (u0, f0, u1, f1) => [P(u0, f0), P(u1, f0), P(u1, f1), P(u0, f1)];
+        const rot = Math.atan2(best.uy, best.ux) * 180 / Math.PI;
+        let t = 0;
+        for (let i = 0; i < K; i++) {
+          // 셀프계산대1200 (from 계산대_학습.dxf): counter 1200x550 at the back, basket holder 400x550 on the customer side
+          parts.push({ name: "셀프계산대", pts: R4(t, 0, t + KW, 550), extra: [R4(t + 800, 550, t + KW, 1100)], block: "셀프계산대1200", ins: Object.assign(P(t, 0), { rot }) });
+          t += KW;
+          if (i % 2 === 1 && i < K - 1) t += PAIRGAP;
+        }
+        if (K && Pn) t += POSGAP;
+        for (let i = 0; i < Pn; i++) {
+          // staffed counter as in the examples: two 800 lower cabinets at the wall, 800 cashier aisle,
+          // then pos700 (from 계산대_학습.dxf, mirrored as drawn there; 1540 x 700, back toward the cabinets)
+          parts.push({ name: "하부장 800", pts: R4(t, 0, t + 800, 400) });
+          parts.push({ name: "하부장 800", pts: R4(t + 800, 0, t + 1600, 400) });
+          parts.push({ name: "유인계산대", pts: R4(t, 1200, t + 1540, 1900), block: "pos700", ins: Object.assign(P(t + 17054.87, 1200 - 11320.09), { rot, xs: -1 }) });
+          t += POSW + PGAP;
+        }
+        checkout = { kiosks: K, pos: Pn, box: best.box, queue: best.qbox, parts, cx: best.cx, cy: best.cy, rot: Math.atan2(best.uy, best.ux) * 180 / Math.PI, W: best.W, D: best.D };
+        markPoly(best.box, 1); markPoly(best.back, 1); markPoly(best.qbox, 2);
+      } else notes.push("계산대 놓을 자리를 입구 옆에서 찾지 못했어요.");
+    }
+
+    // ---------- wall gondolas ----------
+    const cand2 = [];
+    for (const s of segs) {
+      if (s.kind !== "wall" && s.kind !== "window") continue; // glass walls take wall gondolas too
+      const L = Math.hypot(s.x2 - s.x1, s.y2 - s.y1); if (L < 650) continue;
+      const ux = (s.x2 - s.x1) / L, uy = (s.y2 - s.y1) / L;
+      // only near-orthogonal or any angle: allow any
+      for (const sd of [1, -1]) {
+        const nx = -uy * sd, ny = ux * sd;
+        let hit = 0, tot = 0;
+        for (let t = 100; t < L - 100; t += 200) { tot++; if (inS(s.x1 + ux * t + nx * 200, s.y1 + uy * t + ny * 200)) hit++; }
+        if (tot && hit / tot > 0.3) cand2.push({ s, L, ux, uy, nx, ny });
+      }
+    }
+    cand2.sort((a, b2) => b2.L - a.L);
+    const wallRuns = [];
+    for (const c of cand2) {
+      const { s, L, ux, uy, nx, ny } = c;
+      const step = 25, okAt = [];
+      for (let t = 0; t + step <= L + 0.1; t += step) {
+        let ok = true;
+        for (let dd = 80; dd <= WALL_D + 15 && ok; dd += g / 2) {
+          for (const tt of [t + 3, t + step - 3]) {
+            const x = s.x1 + ux * tt + nx * dd, y = s.y1 + uy * tt + ny * dd;
+            const i = G.ix(x), j = G.iy(y), k = j * G.W + i;
+            if (i < 0 || j < 0 || i >= G.W || j >= G.H || occ[k]) { ok = false; break; }
+            // short marks drawn on the wall face (window frame ticks, sills) up to 200 deep don't block a gondola;
+            // anything deeper (a column) does
+            if (dd < 200) { if (!S[k] && !O[k]) { ok = false; break; } }
+            else if (!S[k] || O[k]) { ok = false; break; }
+          }
+        }
+        if (ok) { // need aisle in front
+          let a = 0, n = 0;
+          for (let dd = WALL_D + 100; dd <= WALL_D + 900; dd += 200) { n++; if (inS(s.x1 + ux * (t + step / 2) + nx * dd, s.y1 + uy * (t + step / 2) + ny * dd)) a++; }
+          ok = a === n;
+        }
+        okAt.push(ok);
+      }
+      // intervals
+      let i = 0;
+      while (i < okAt.length) {
+        if (!okAt[i]) { i++; continue; }
+        let j = i; while (j < okAt.length && okAt[j]) j++;
+        const a = i * step, len = (j - i) * step;
+        i = j;
+        if (len < 650 + 50) continue;
+        const fit = fitWall(len, [900, 700, 600], false);
+        if (!fit) continue;
+        const run = { units: [], len };
+        let t = a;
+        fit.mods.forEach((m, k) => {
+          if (k) t += fit.joints[k - 1] ? POST : 0;
+          const cc = t + POST / 2 + m / 2, dep = WALL_D / 2;
+          const x = s.x1 + ux * cc + nx * dep, y = s.y1 + uy * cc + ny * dep;
+          const w = m + POST;
+          const u = { code: `G-${m / 100}-${opt.wallH}`, kind: "wall", cx: x, cy: y, ux, uy, nx, ny, w, d: WALL_D, faces: 1, pts: rect(x, y, ux, uy, w, WALL_D), indep: k ? fit.joints[k - 1] : false };
+          u.ins = { x: s.x1 + ux * cc, y: s.y1 + uy * cc, rot: Math.atan2(ny, nx) * 180 / Math.PI + 90 };
+          // keep local +y (front) = (nx,ny): rect vx=-uy,vy=ux may be opposite of n; normalize
+          u.rot = Math.atan2(ny, nx) * 180 / Math.PI - 90;
+          units.push(u); run.units.push(u); markPoly(u.pts, 1);
+          { const q = u.pts; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; q.forEach((pt) => { x0 = Math.min(x0, pt.x); x1 = Math.max(x1, pt.x); y0 = Math.min(y0, pt.y); y1 = Math.max(y1, pt.y); });
+            for (let j = Math.max(0, G.iy(y0)); j <= Math.min(G.H - 1, G.iy(y1)); j++) for (let i = Math.max(0, G.ix(x0)); i <= Math.min(G.W - 1, G.ix(x1)); i++) if (inPoly(G.cx(i), G.cy(j), q)) wallCell[j * G.W + i] = 1; }
+          t += m;
+        });
+        const end = t + POST, left = len - end;
+        if (opt.mukt && left > 50 + 1) {
+          const m0 = a + end, m1 = a + len - 50;
+          const pts = [[m0, 10], [m1, 10], [m1, 10 + WALL_D], [m0, 10 + WALL_D]].map(([tt, dd]) => ({ x: s.x1 + ux * tt + nx * dd, y: s.y1 + uy * tt + ny * dd }));
+          mukt.push({ pts, w: m1 - m0 }); markPoly(pts, 1);
+        }
+        wallRuns.push(run);
+      }
+    }
+
+    // ---------- center gondolas ----------
+    // ---- column grid (기둥): rows and 주동선 are lined up with it, as in real layouts ----
+    const colGrid = (() => {
+      const cl = [];
+      for (const q of segs) {
+        if (q.kind !== "column") continue;
+        const x = (q.x1 + q.x2) / 2, y = (q.y1 + q.y2) / 2;
+        if (!inS(x, y) && !inS(x + 600, y) && !inS(x - 600, y) && !inS(x, y + 600) && !inS(x, y - 600)) continue;
+        let c = cl.find((k) => Math.abs(k.cx - x) < 1200 && Math.abs(k.cy - y) < 1200);
+        if (!c) cl.push(c = { cx: x, cy: y, x0: x, x1: x, y0: y, y1: y, n: 0 });
+        c.n++; c.x0 = Math.min(c.x0, q.x1, q.x2); c.x1 = Math.max(c.x1, q.x1, q.x2); c.y0 = Math.min(c.y0, q.y1, q.y2); c.y1 = Math.max(c.y1, q.y1, q.y2);
+        c.cx = (c.x0 + c.x1) / 2; c.cy = (c.y0 + c.y1) / 2;
+      }
+      const cols = cl.filter((c) => c.x1 - c.x0 < 1500 && c.y1 - c.y0 < 1500 && c.x1 - c.x0 > 150);
+      const lines = (key, half) => {
+        const vs = cols.map((c) => ({ v: c[key], h: half(c) })).sort((a, b) => a.v - b.v), out = [];
+        for (const q of vs) { const l = out[out.length - 1]; if (l && q.v - l.v < 500) { l.n++; l.sum += q.v; l.v = l.sum / l.n; l.h = Math.max(l.h, q.h); } else out.push({ v: q.v, sum: q.v, n: 1, h: q.h }); }
+        const L = out.filter((l) => l.n >= 2);
+        const d = []; for (let i = 1; i < L.length; i++) { const x = L[i].v - L[i - 1].v; if (x > 5000 && x < 13000) d.push(x); }
+        d.sort((a, b) => a - b);
+        const bay = d.length ? d[d.length >> 1] : 0;
+        // a real grid repeats: most spacings match the bay
+        const regular = bay && d.filter((x) => Math.abs(x - bay) < bay * 0.06).length >= Math.max(2, Math.ceil((L.length - 1) * 0.6));
+        return { lines: regular ? L : [], bay: regular ? bay : 0, half: L.length ? L.map((l) => l.h).sort((a, b) => a - b)[L.length >> 1] : 0 };
+      };
+      return { n: cols.length, cols, x: lines("cx", (c) => (c.x1 - c.x0) / 2), y: lines("cy", (c) => (c.y1 - c.y0) / 2) };
+    })();
+    const useCols = opt.colAlign !== false && colGrid.n >= 4;
+    if (opt.debug) console.log("colGrid", colGrid.n, "x", colGrid.x.bay, colGrid.x.lines.map((l) => Math.round(l.v) + "/" + l.n).join(" "), "y", colGrid.y.bay, colGrid.y.lines.map((l) => Math.round(l.v) + "/" + l.n).join(" "));
+    // columns on a grid don't need an aisle around them: a run may stop right at a column, as in real layouts
+    const colM = new Uint8Array(G.N);
+    if (useCols && !opt._noColM) for (const c of colGrid.cols) {
+      const i0 = Math.max(0, G.ix(c.x0 - 100)), i1 = Math.min(G.W - 1, G.ix(c.x1 + 100)), j0 = Math.max(0, G.iy(c.y0 - 100)), j1 = Math.min(G.H - 1, G.iy(c.y1 + 100));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) colM[j * G.W + i] = 1;
+    }
+    const B = new Uint8Array(G.N); for (let i = 0; i < G.N; i++) B[i] = (!colM[i] && (!S[i] || O[i] || occ[i])) ? 1 : 0;
+    const dB = edt(G, B);
+    const A = new Uint8Array(G.N); const pr = opt.perim / g;
+    for (let i = 0; i < G.N; i++) A[i] = dB[i] >= pr && !colM[i] ? 1 : 0;
+    // 주동선: straight aisle from the entrance into the store, kept free of center gondolas
+    let spine = null;
+    if (opt.main > 0) {
+      let alongX = opt.mainAxis === "x" ? true : opt.mainAxis === "y" ? false : Math.abs(entrance.nx) >= Math.abs(entrance.ny);
+      const h = opt.main / 2;
+      let c;
+      if (opt.mainPoint) c = alongX ? opt.mainPoint.y : opt.mainPoint.x;
+      else {
+        // from the entrance, pick the nearby line that runs furthest through the store
+        const e0 = alongX ? entrance.y : entrance.x;
+        let best = -Infinity;
+        for (let cc = e0 - 8000; cc <= e0 + 8000; cc += 100) {
+          let n = 0;
+          if (alongX) { const j = G.iy(cc); if (j < 0 || j >= G.H) continue; for (let i = 0; i < G.W; i++) n += A[j * G.W + i]; }
+          else { const i = G.ix(cc); if (i < 0 || i >= G.W) continue; for (let j = 0; j < G.H; j++) n += A[j * G.W + i]; }
+          const sc = n * g - 0.5 * Math.abs(cc - e0);
+          if (sc > best) { best = sc; c = cc; }
+        }
+        if (c === undefined) c = e0;
+        // with a column grid, the 주동선 runs right beside a column line (the column sits at its edge,
+        // where the runs end) — pick the column-side position nearest the entrance
+        const cg = alongX ? colGrid.y : colGrid.x;
+        if (useCols && cg.lines.length && !opt._noSnap) {
+          let bc = null, bs = -Infinity;
+          for (const l of cg.lines) for (const sg of [1, -1]) {
+            const cc = l.v + sg * (cg.half + h);
+            let n = 0;
+            if (alongX) { const j = G.iy(cc); if (j < 0 || j >= G.H) continue; for (let i = 0; i < G.W; i++) n += A[j * G.W + i]; }
+            else { const i = G.ix(cc); if (i < 0 || i >= G.W) continue; for (let j = 0; j < G.H; j++) n += A[j * G.W + i]; }
+            const sc = n * g - 2 * Math.abs(cc - e0); // beside the entrance matters more than a slightly longer line
+            if (opt.debug && Math.abs(cc - e0) <= 8000) console.log("spine cand", Math.round(cc), n * g, Math.round(sc));
+            if (Math.abs(cc - e0) <= 8000 && sc > bs) { bs = sc; bc = { cc, sg }; }
+          }
+          if (bc) { c = bc.cc; opt._colSide = bc.sg; }
+        }
+      }
+      spine = { alongX, c, w: opt.main, lo: c - h, hi: c + h };
+      // where the 주동선 ends inside the store, a run stands on its axis with its GE facing back down the aisle
+      const dir = Math.sign(alongX ? entrance.nx : entrance.ny) || 1;
+      const ptAt = (t) => (alongX ? { x: t, y: c } : { x: c, y: t });
+      const Aat = (q) => { const i = G.ix(q.x), j = G.iy(q.y); return i >= 0 && j >= 0 && i < G.W && j < G.H && A[j * G.W + i] === 1; };
+      const e0 = alongX ? entrance.x : entrance.y;
+      const headN = Math.max(3, Math.min(opt.maxUnits, opt.headUnits === "auto" || opt.headUnits == null ? opt.maxUnits - 1 : opt.headUnits | 0));
+      const headLen = GE_D + headN * 900 + POST;
+      // far end: the end of the last stretch along the axis where a whole run width is free and long enough
+      const allA = (t) => { for (let o = -CEN_D / 2 + 25; o <= CEN_D / 2 - 25; o += 100) { const q = alongX ? { x: t, y: c + o } : { x: c + o, y: t }; if (!Aat(q)) return false; } return true; };
+      let farA = null, t = e0, seenS = false, segStart = null;
+      for (let n = 0; n < 4000; n++, t += dir * g) {
+        const q = ptAt(t);
+        if (!inS(q.x, q.y)) { if (seenS && n > 40) { if (opt.debug) console.log("band stop", q, n); break; } }
+        else seenS = true;
+        if (allA(t)) { if (segStart == null) segStart = t; if (Math.abs(t - segStart) >= headLen) farA = t; }
+        else segStart = null;
+      }
+      let headStart = null;
+      if (opt.debug) console.log("farA", farA, e0, headLen);
+      if (opt.head !== false && farA != null && Math.abs(farA - e0) > headLen + 6000) {
+        headStart = farA - dir * headLen;
+        spine.head = { start: headStart, end: farA, dir, n: headN, len: headLen };
+      }
+      const along = (i, j) => (alongX ? G.cx(i) : G.cy(j)), across = (i, j) => (alongX ? G.cy(j) : G.cx(i));
+      // ---- extra 주동선 (big stores): parallel to the first one, or across it ----
+      const py = area / 3.3058;
+      const nMain = opt.mains === "auto" || opt.mains == null ? (py >= 900 ? 3 : py >= 500 ? 2 : 1) : Math.max(1, Math.min(4, opt.mains | 0));
+      spine.extras = [];
+      if (nMain > 1) {
+        const exAlongX = opt.mainsDir === "cross" ? !alongX : alongX;
+        // free floor along a line (to snap each 주동선 onto a long open line)
+        const lineN = (cc) => {
+          let n = 0;
+          if (exAlongX) { const j = G.iy(cc); if (j < 0 || j >= G.H) return 0; for (let i = 0; i < G.W; i++) n += A[j * G.W + i]; }
+          else { const i = G.ix(cc); if (i < 0 || i >= G.W) return 0; for (let j = 0; j < G.H; j++) n += A[j * G.W + i]; }
+          return n;
+        };
+        let lo = Infinity, hi = -Infinity; // extent of usable floor across the extra 주동선
+        for (let j = 0; j < G.H; j++) for (let i = 0; i < G.W; i++) if (A[j * G.W + i]) { const v = exAlongX ? G.cy(j) : G.cx(i); if (v < lo) lo = v; if (v > hi) hi = v; }
+        let want = [];
+        const manual = (opt.mainPoints || []).slice(0, nMain - 1);
+        if (manual.length) want = manual.map((q) => ({ c: exAlongX ? q.y : q.x, fixed: true }));
+        if (want.length < nMain - 1) {
+          if (exAlongX === alongX) {
+            // parallel 주동선 are two runs and a cross aisle apart (two column bays where there is a grid),
+            // added on the side with more room first
+            const cg = alongX ? colGrid.y : colGrid.x;
+            const D = useCols && cg.bay ? 2 * cg.bay : 2 * (2 * GE_D + (opt.maxUnits - 1) * 900 + POST) + opt.cross + opt.main;
+            const taken = [c];
+            while (want.length < nMain - 1) {
+              const lo1 = Math.min(...taken), hi1 = Math.max(...taken);
+              const roomL = lo1 - lo, roomR = hi - hi1;
+              if (Math.max(roomL, roomR) < D * 0.7) break;
+              let v = roomR >= roomL ? hi1 + D : lo1 - D;
+              if (useCols && cg.lines.length && opt._colSide) {
+                // keep it on the same side of a column line as the first one
+                let bl = null; for (const l of cg.lines) { const cc = l.v + opt._colSide * (cg.half + opt.main / 2); if (!bl || Math.abs(cc - v) < Math.abs(bl - v)) bl = cc; }
+                if (bl != null && Math.abs(bl - v) < (cg.bay || 9000) / 2) v = bl;
+              }
+              want.push({ c: v, fixed: !!(useCols && cg.lines.length) }); taken.push(v);
+            }
+          } else {
+            // across the first 주동선: split its depth (entrance → the band at its end) evenly
+            const endA = headStart != null ? headStart - dir * opt.cross : (dir > 0 ? hi : lo);
+            for (let k = 1; k < nMain; k++) want.push({ c: e0 + dir * (Math.abs(endA - e0) * k / nMain) });
+          }
+          want = want.slice(0, nMain - 1);
+        }
+        const hw = opt.main / 2;
+        for (const w of want) {
+          let cc = w.c;
+          if (!w.fixed || w.c < lo || w.c > hi) { if (w.c < lo || w.c > hi) continue; let bs = -Infinity; for (let x = w.c - 2000; x <= w.c + 2000; x += 100) { const sc = lineN(x) * g - 0.5 * Math.abs(x - w.c); if (sc > bs) { bs = sc; cc = x; } } }
+          if (exAlongX === alongX && Math.abs(cc - c) < opt.main + 2 * CEN_D + 2 * opt.aisle) continue; // too close to the first one
+          if (spine.extras.some((x) => Math.abs(x.c - cc) < opt.main + 2 * CEN_D + 2 * opt.aisle)) continue;
+          spine.extras.push({ alongX: exAlongX, c: cc, w: opt.main, lo: cc - hw, hi: cc + hw });
+        }
+        const bandE = headStart != null ? headStart - dir * opt.main : null;
+        for (const x of spine.extras) for (let j = 0; j < G.H; j++) for (let i = 0; i < G.W; i++) {
+          const tt = x.alongX ? G.cy(j) : G.cx(i);
+          // parallel 주동선 end at the band too: the band runs straight across
+          if (bandE != null && x.alongX === alongX && dir * (along(i, j) - bandE) > 0) continue;
+          if (tt > x.lo - g / 2 && tt < x.hi + g / 2) A[j * G.W + i] = 0;
+        }
+      }
+      const A0 = A.slice();
+      // head band: the whole stretch where the 주동선 ends gets runs of the same length and direction as the
+      // head run (along the 주동선 axis, GE facing back toward the entrance); a cross aisle separates it
+      const bandEdge = headStart != null ? headStart - dir * opt.main : null; // the band is fronted by an aisle as wide as the 주동선
+      for (let j = 0; j < G.H; j++) for (let i = 0; i < G.W; i++) {
+        const tt = across(i, j), al = along(i, j);
+        const beyond = headStart != null && dir * (al - headStart) >= 0;
+        if (!beyond && tt > spine.lo - g / 2 && tt < spine.hi + g / 2) A[j * G.W + i] = 0;
+        if (bandEdge != null && dir * (al - bandEdge) > 0) A[j * G.W + i] = 0;
+      }
+      if (spine.head) {
+        const hd = spine.head, aLo = Math.min(hd.start, hd.end), aHi = Math.max(hd.start, hd.end);
+        const fits = (x) => {
+          for (let tt = x - CEN_D / 2 + g / 2; tt < x + CEN_D / 2; tt += g) for (let al = aLo + g / 2; al < aHi; al += g) {
+            const q = alongX ? { x: al, y: tt } : { x: tt, y: al };
+            const i = G.ix(q.x), j = G.iy(q.y); if (i < 0 || j < 0 || i >= G.W || j >= G.H || !A0[j * G.W + i]) return false;
+          }
+          return true;
+        };
+        // columns at the run pitch from the head run outward; where a column or wall bump is in the way,
+        // slide the next column along until it fits
+        hd.cols = [c];
+        const pitchC = CEN_D + opt.aisle;
+        for (const sgn of [1, -1]) {
+          let last = c, x = c + sgn * pitchC, misses = 0;
+          while (misses < 200) {
+            if (fits(x)) { hd.cols.push(x); last = x; x += sgn * pitchC; misses = 0; }
+            else { x += sgn * 100; misses++; }
+          }
+        }
+      }
+    }
+    const allSpines = spine ? [spine, ...(spine.extras || [])] : [];
+    // row pitch: aisle as set, or — with a column grid — so that whole rows fit a column bay and every
+    // few rows one passes through the columns (the run stops at the column)
+    const rowGrid = (hz) => {
+      const cg = hz ? colGrid.y : colGrid.x;
+      if (!useCols || !cg.bay || !cg.lines.length || opt._noPitch) return null;
+      for (let k = 2; k <= 8; k++) { const a = cg.bay / k - CEN_D; if (a >= opt.aisle - 1 && a <= MAXG) { if (a < 1000) break; return { pitch: cg.bay / k, anchor: cg.lines[0].v }; } }
+      for (let k = 8; k >= 2; k--) { const a = cg.bay / k - CEN_D; if (a >= 1000 && a <= MAXG) return { pitch: cg.bay / k, anchor: cg.lines[0].v }; }
+      return null;
+    };
+    const RG = { true: rowGrid(true), false: rowGrid(false) };
+    const pitchOf = (hz) => (RG[hz] ? RG[hz].pitch : CEN_D + opt.aisle);
+    const pitch = CEN_D + opt.aisle;
+    const geLen = opt.ge ? GE_D : 0;
+    const maxRun = 2 * geLen + opt.maxUnits * 900 + POST, period = maxRun + opt.cross;
+    function rowsFor(horizontal, phase) {
+      const rows = [];
+      const U0 = horizontal ? G.x0 : G.y0, V0 = horizontal ? G.y0 : G.x0;
+      const NU = horizontal ? G.W : G.H, NV = horizontal ? G.H : G.W;
+      const at = (iu, iv) => horizontal ? A[iv * G.W + iu] : A[iu * G.W + iv];
+      const vmax = V0 + NV * g;
+      const pitchH = pitchOf(horizontal);
+      for (let v = V0 + phase; v + CEN_D <= vmax; v += pitchH) {
+        const iv0 = Math.floor((v - V0) / g), iv1 = Math.ceil((v + CEN_D - V0) / g) - 1;
+        const ints = [];
+        let run = -1;
+        // walk from the end of a free stretch toward the wall: free cells, then a wall gondola → the run may butt onto it
+        // walk from the end of a free stretch outward: if a wall (bare wall, glass, a door's wall or a wall
+        // gondola) comes before open floor runs out, that end faces the wall and gets no GE
+        const lim = Math.ceil((opt.perim + 1000) / g);
+        const colState = (iu) => {
+          let free = true, wall = false;
+          for (let iv = iv0; iv <= iv1; iv++) {
+            if (iu < 0 || iu >= NU || iv < 0 || iv >= NV) return "w";
+            const k = horizontal ? iv * G.W + iu : iu * G.W + iv;
+            if (!S[k] || O[k] || wallCell[k]) wall = true;
+            else if (occ[k] === 1) free = false;
+          }
+          return wall ? "w" : free ? "f" : "x";
+        };
+        const attachAt = (iu, dir) => {
+          for (let n = 0; n <= lim; n++, iu += dir) { const st = colState(iu); if (st === "w") return U0 + (dir > 0 ? iu : iu + 1) * g; if (st === "x") return null; }
+          return null;
+        };
+        for (let iu = 0; iu <= NU; iu++) {
+          let ok = iu < NU;
+          if (ok) for (let iv = iv0; iv <= iv1; iv++) if (iv < 0 || iv >= NV || !at(iu, iv)) { ok = false; break; }
+          if (ok && run < 0) run = iu;
+          if (!ok && run >= 0) { ints.push([U0 + run * g, U0 + iu * g, opt.attach ? attachAt(iu, 1) : null, opt.attach ? attachAt(run - 1, -1) : null]); run = -1; }
+        }
+        if (ints.length) rows.push({ v, ints });
+      }
+      return rows;
+    }
+    // su: the 주동선 crossing this row direction, as [lo, hi] each
+    function placeRow(row, pu, U0, su, Ls) {
+      const out = [];
+      const tol = g * 1.5;
+      for (const [a0, b0, attB, attA] of row.ints) {
+        // attA / attB: that end of the stretch faces a wall gondola (the aisle in between is kept)
+        const a = a0, b = b0;
+        // slots: a regular lattice, or — when the 주동선 crosses the runs — a short slot right at the
+        // 주동선 on each side and long slots from there out to the walls
+        const slots = [];
+        // nearest 주동선 on each side of the stretch: slots are laid out from it
+        let spL = null, spR = null;
+        if (su) for (const q of su) { if (q[1] <= a + tol && (!spL || q[1] > spL[1])) spL = q; if (q[0] >= b - tol && (!spR || q[0] < spR[0])) spR = q; }
+        const adjL = !!spL && Math.abs(a - spL[1]) < tol, adjR = !!spR && Math.abs(b - spR[0]) < tol; // the stretch actually reaches it
+        if (su && Ls && (spL || spR)) {
+          // if nothing worthwhile fits beyond the short slot, the stretch is one run from the 주동선 to the wall
+          const minRun = 2 * GE_D + 2 * 600 + POST;
+          if (spL && spR) {
+            // between two 주동선: a short run at each, longer runs in the middle
+            // between two 주동선: equal runs split by cross aisles, each with a GE at both ends
+            const L0 = spL[1], R0 = spR[0];
+            const n = Math.max(1, Math.ceil((R0 - L0 + opt.cross) / (maxRun + opt.cross))), len = (R0 - L0 - (n - 1) * opt.cross) / n;
+            for (let k = 0; k < n; k++) { const x = L0 + k * (len + opt.cross); slots.push([x, x + len]); }
+          } else if (spL) {
+            const s1 = spL[1];
+            if (b - s1 <= maxRun || b - (s1 + Ls + opt.cross) < minRun) slots.push([s1, Math.max(b, s1 + Ls)]);
+            else { slots.push([s1, s1 + Ls]); for (let x = s1 + Ls + opt.cross; x < b + period; x += period) slots.push([x, x + maxRun]); }
+          } else {
+            const s0 = spR[0];
+            if (s0 - a <= maxRun || (s0 - Ls - opt.cross) - a < minRun) slots.push([Math.min(a, s0 - Ls), s0]);
+            else { slots.push([s0 - Ls, s0]); for (let x = s0 - Ls - opt.cross; x > a - period; x -= period) slots.push([x - maxRun, x]); }
+          }
+        } else if (su && Ls) {
+          {
+            const k0 = Math.floor((a - U0) / period) - 1, k1 = Math.ceil((b - U0) / period) + 1;
+            for (let k = k0; k <= k1; k++) slots.push([U0 + k * period, U0 + k * period + maxRun]);
+          }
+        } else {
+          const k0 = Math.floor((a - U0 - pu) / period) - 1, k1 = Math.ceil((b - U0 - pu) / period) + 1;
+          for (let k = k0; k <= k1; k++) slots.push([U0 + pu + k * period, U0 + pu + k * period + maxRun]);
+        }
+        for (const [s0, s1] of slots) {
+          // the run nearest a wall gondola runs up to the aisle edge and ends without a GE on that side
+          // a run reaching the 주동선 always ends with a GE there and has at least 3 modules
+          const spB = adjR && b > s0 && b <= s1 + opt.cross;
+          const spA = adjL && a < s1 && a >= s0 - opt.cross;
+          const endB = !spB && attB != null && b > s0 && b <= s1 + opt.cross, endA = !spA && attA != null && a < s1 && a >= s0 - opt.cross;
+          const lo = endA || spA ? a : Math.max(a0, s0), hi = endB || spB ? b : Math.min(b0, s1), Lp = hi - lo;
+          if (Lp < 1200) continue;
+          let geS = spA || (opt.ge && !endA), geE = spB || (opt.ge && !endB);
+          let mods = fillCenter(Lp - (geS + geE) * GE_D, opt.maxUnits + (endA || endB ? 1 : 0));
+          if (spA || spB) {
+            if (!mods || mods.length < 3) { geS = spA; geE = spB; mods = fillCenter(Lp - (geS + geE) * GE_D, opt.maxUnits + 1); }
+            if (!mods || mods.length < 3) continue;
+          } else {
+            if (!mods || mods.length < 2) { geS = geE = false; mods = fillCenter(Lp, opt.maxUnits); }
+            if (!mods || mods.length < 2) continue;
+          }
+          const useGE = geS || geE;
+          const runLen = mods.reduce((x, y) => x + y, 0) + POST + (geS + geE) * GE_D;
+          // flush to the slot edge that lies inside the interval, so cross aisles line up
+          // ...but a run that reaches the 주동선 sits right on its edge
+          let st = lo === s0 ? s0 : hi === s1 ? s1 - runLen : lo + (Lp - runLen) / 2;
+          if (endB || spB) st = b - runLen; else if (endA || spA) st = a;
+          else if (adjR && s1 + opt.cross > b && b - runLen >= lo) st = b - runLen;
+          else if (adjL && s0 - opt.cross < a && a + runLen <= hi) st = a;
+          out.push({ v: row.v, st, mods, useGE, geS, geE, runLen, attached: endA || endB });
+        }
+      }
+      return out;
+    }
+    function scoreRuns(rs) { return rs.reduce((s, r2) => s + r2.mods.length * 2 + (r2.geS ? 1 : 0) + (r2.geE ? 1 : 0), 0); }
+    // ---- choose directions: one direction for the whole floor, or two zones split by a cross aisle ----
+    const rowsCache = new Map();
+    const getRows = (hz, ph) => { const k = (hz ? "h" : "v") + ph; if (!rowsCache.has(k)) rowsCache.set(k, rowsFor(hz, ph)); return rowsCache.get(k); };
+    const zoneRows = (hz, rows, zone) => {
+      if (!zone) return rows;
+      const stackAxis = hz ? "y" : "x"; // rows are stacked along this world axis
+      if (zone.axis === stackAxis) return rows.filter((r) => r.v >= zone.lo && r.v + CEN_D <= zone.hi);
+      const out = [];
+      for (const r of rows) {
+        const ints = [];
+        for (const it of r.ints) {
+          const a = Math.max(it[0], zone.lo), b = Math.min(it[1], zone.hi);
+          if (b - a < 1200) continue;
+          ints.push([a, b, b === it[1] ? it[2] : null, a === it[0] ? it[3] : null]);
+        }
+        if (ints.length) out.push({ v: r.v, ints });
+      }
+      return out;
+    };
+    const zoneBest = (hz, zone, phStep, puStep) => {
+      const U0 = hz ? G.x0 : G.y0;
+      const crossing = allSpines.filter((sp) => (hz ? !sp.alongX : sp.alongX)).map((sp) => [sp.lo, sp.hi]);
+      const su = crossing.length ? crossing : null;
+      let best = null;
+      // runs at the 주동선 are kept shorter than the ones toward the walls
+      const lsList = []; if (su) for (let n = 3; n <= Math.max(3, opt.maxUnits - 2); n++) lsList.push(2 * GE_D + n * 900 + POST);
+      const pz = pitchOf(hz), rg = RG[hz];
+      const phs = []; if (rg) phs.push((((rg.anchor - CEN_D / 2 - (hz ? G.y0 : G.x0)) % pz) + pz) % pz); else for (let ph = 0; ph < pz; ph += phStep) phs.push(ph);
+      for (const ph of phs) {
+        const rows = zoneRows(hz, getRows(hz, ph), zone);
+        if (su) {
+          for (const Ls of lsList) {
+            const rs = []; rows.forEach((row) => rs.push(...placeRow(row, 0, U0, su, Ls)));
+            const sc = scoreRuns(rs);
+            if (!best || sc > best.sc) best = { hz, ph, pu: 0, Ls, rs, sc };
+          }
+          continue;
+        }
+        for (let pu = 0; pu < period; pu += puStep) {
+          const rs = []; rows.forEach((row) => rs.push(...placeRow(row, pu, U0, su)));
+          const sc = scoreRuns(rs);
+          if (!best || sc > best.sc) best = { hz, ph, pu, rs, sc };
+        }
+      }
+      if (best) best.rs.forEach((r) => (r.hz = hz));
+      return best || { hz, rs: [], sc: 0 };
+    };
+    let dirs = opt.orient === "h" ? [true] : opt.orient === "v" ? [false] : [true, false];
+    // several 주동선 running the same way: the runs cross them so every run meets a 주동선 with its GE
+    const parAll = allSpines.length > 1 && allSpines.every((sp) => sp.alongX === allSpines[0].alongX);
+    if (parAll) dirs = [!allSpines[0].alongX];
+    let bestC = null;
+    for (const hz of dirs) { const b = zoneBest(hz, null, 100, 150); if (!bestC || b.sc > bestC.sc) bestC = { sc: b.sc, rs: b.rs, horizontal: hz, mixed: false }; }
+    if (opt.orient === "mix" && !parAll) {
+      // S extent
+      let sx0 = Infinity, sx1 = -Infinity, sy0 = Infinity, sy1 = -Infinity;
+      for (let j = 0; j < G.H; j++) for (let i = 0; i < G.W; i++) if (A[j * G.W + i]) { const x = G.cx(i), y = G.cy(j); if (x < sx0) sx0 = x; if (x > sx1) sx1 = x; if (y < sy0) sy0 = y; if (y > sy1) sy1 = y; }
+      const m = Math.max(1000, opt.main || 1500) / 2;
+      let bestMix = null;
+      for (const axis of ["x", "y"]) {
+        const lo = axis === "x" ? sx0 : sy0, hi = axis === "x" ? sx1 : sy1;
+        for (let c = lo + 4000; c <= hi - 4000; c += 1000) {
+          const z1 = { axis, lo: -Infinity, hi: c - m }, z2 = { axis, lo: c + m, hi: Infinity };
+          for (const [o1, o2] of [[true, false], [false, true]]) {
+            const b1 = zoneBest(o1, z1, 250, 450), b2 = zoneBest(o2, z2, 250, 450);
+            const sc = b1.sc + b2.sc;
+            if (!bestMix || sc > bestMix.sc) bestMix = { sc, axis, c, o1, o2, z1, z2 };
+          }
+        }
+      }
+      if (bestMix && bestMix.sc > bestC.sc) {
+        // refine the two zones with the full search
+        const b1 = zoneBest(bestMix.o1, bestMix.z1, 100, 150), b2 = zoneBest(bestMix.o2, bestMix.z2, 100, 150);
+        if (b1.sc + b2.sc > bestC.sc) bestC = { sc: b1.sc + b2.sc, rs: b1.rs.concat(b2.rs), horizontal: bestMix.o1, mixed: true, split: bestMix };
+      }
+    }
+    const centerRuns = [];
+    if (spine && spine.head) {
+      const hd = spine.head, lo = Math.min(hd.start, hd.end);
+      if (!bestC) bestC = { sc: 0, rs: [] };
+      for (const x of hd.cols || []) bestC.rs.push({ hz: spine.alongX, v: x - CEN_D / 2, st: lo, mods: Array(hd.n).fill(900), geS: hd.dir > 0, geE: hd.dir < 0, useGE: true, runLen: hd.len, band: true });
+    }
+    if (bestC) {
+      // runs close to wall gondolas (and not on the 주동선) are the high ones
+      const dW = edt(G, wallCell);
+      const nearWallG = (r2) => {
+        const lim = (opt.perim + 300) / g;
+        const P2 = (u, v) => r2.hz ? { x: u, y: v } : { x: v, y: u };
+        for (let t = r2.st; t <= r2.st + r2.runLen; t += 200) for (const v of [r2.v, r2.v + CEN_D]) {
+          const q = P2(t, v), i = G.ix(q.x), j = G.iy(q.y); if (i >= 0 && j >= 0 && i < G.W && j < G.H && dW[j * G.W + i] <= lim) return true;
+        }
+        for (const t of [r2.st, r2.st + r2.runLen]) for (let v = r2.v; v <= r2.v + CEN_D; v += 200) {
+          const q = P2(t, v), i = G.ix(q.x), j = G.iy(q.y); if (i >= 0 && j >= 0 && i < G.W && j < G.H && dW[j * G.W + i] <= lim) return true;
+        }
+        return false;
+      };
+      bestC.rs.forEach((r2) => { r2.high = nearWallG(r2); });
+      for (const r2 of bestC.rs) {
+        const hz = r2.hz;
+        const P = (u, v) => hz ? { x: u, y: v } : { x: v, y: u };
+        const ux = hz ? 1 : 0, uy = hz ? 0 : 1;
+        const run = { units: [] };
+        const vc = r2.v + CEN_D / 2;
+        // runs lining the 주동선 use the 주동선 height; otherwise runs next to wall gondolas are high
+        let H = r2.high ? opt.highH : opt.centerH;
+
+        if (spine && !r2.band) { // the band at the 주동선's end follows the wall rule (next to wall gondolas → high)
+          const t0 = r2.st, t1 = r2.st + r2.runLen, v0 = r2.v, v1 = r2.v + CEN_D;
+          // spine coordinate range in (u,v) terms
+          const near = allSpines.some((sp) => {
+            const across = hz ? !sp.alongX : sp.alongX; // 주동선 perpendicular to runs → compare u
+            return across ? (Math.abs(t1 - sp.lo) < 300 || Math.abs(t0 - sp.hi) < 300) : (Math.abs(v1 - sp.lo) < 300 || Math.abs(v0 - sp.hi) < 300);
+          });
+          // a single run reaching from the wall gondolas to the 주동선 counts as next to the wall → high
+          if (near && !(r2.high && r2.attached)) { H = opt.mainH; run.main = true; }
+        }
+        let t = r2.st;
+        if (r2.geS) {
+          const c = P(t + GE_D / 2, vc);
+          const u = { code: `GE-${GE_N}-${H}`, kind: "ge", cx: c.x, cy: c.y, ux: -uy, uy: ux, w: GE_W, d: GE_D, faces: 1 };
+          u.nx = -ux; u.ny = -uy; u.rot = Math.atan2(u.ny, u.nx) * 180 / Math.PI - 90; u.pts = rect(c.x, c.y, -u.ny, u.nx, GE_W, GE_D);
+          u.ins = { x: c.x - u.nx * GE_D / 2, y: c.y - u.ny * GE_D / 2, rot: Math.atan2(u.ny, u.nx) * 180 / Math.PI + 90 };
+          if (run.main) u.main = true; if (r2.high && !run.main) u.high = true; units.push(u); run.units.push(u); t += GE_D;
+        }
+        for (const m of r2.mods) {
+          const c = P(t + (m + POST) / 2, vc);
+          const u = { code: `G-${m / 100}-${H}`, kind: "center", cx: c.x, cy: c.y, ux, uy, w: m + POST, d: CEN_D, faces: 2, rot: hz ? 0 : 90 };
+          u.pts = rect(c.x, c.y, ux, uy, m + POST, CEN_D);
+          const st0 = P(t, vc); u.ins = { x: st0.x, y: st0.y, rot: hz ? 0 : 90 };
+          if (run.main) u.main = true; if (r2.high && !run.main) u.high = true; units.push(u); run.units.push(u); t += m;
+        }
+        t += POST;
+        if (r2.geE) {
+          const c = P(t + GE_D / 2, vc);
+          const u = { code: `GE-${GE_N}-${H}`, kind: "ge", cx: c.x, cy: c.y, w: GE_W, d: GE_D, faces: 1 };
+          u.nx = ux; u.ny = uy; u.rot = Math.atan2(u.ny, u.nx) * 180 / Math.PI - 90; u.pts = rect(c.x, c.y, -u.ny, u.nx, GE_W, GE_D);
+          u.ins = { x: c.x - u.nx * GE_D / 2, y: c.y - u.ny * GE_D / 2, rot: Math.atan2(u.ny, u.nx) * 180 / Math.PI + 90 };
+          if (run.main) u.main = true; if (r2.high && !run.main) u.high = true; units.push(u); run.units.push(u);
+        }
+        centerRuns.push(run);
+      }
+    }
+
+    const wallFaces = units.filter((u) => u.kind === "wall").reduce((a, u) => a + u.faces, 0);
+    const centerFaces = units.filter((u) => u.kind !== "wall").reduce((a, u) => a + u.faces, 0);
+    return {
+      opt, unit, segs, grid: G, S, entrance, spine, spines: allSpines, entranceAuto, doors, checkout, units, mukt, notes, area,
+      orient: bestC ? (bestC.mixed ? "mix" : bestC.horizontal ? "h" : "v") : null,
+      totals: { wall: wallFaces, center: centerFaces, total: wallFaces + centerFaces, units: units.length, wallRuns: wallRuns.length, centerRuns: centerRuns.length },
+    };
+  }
+  function inPoly(x, y, pts) {
+    let c = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const a = pts[i], b = pts[j];
+      if ((a.y > y) !== (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) c = !c;
+    }
+    return c;
+  }
+
+  // ---------- DXF writer (R12, ASCII with \U+ escapes) ----------
+  function esc(s) { return String(s).replace(/[^\x20-\x7e]/g, (ch) => "\\U+" + ch.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")); }
+  function toDXF(res, opts) {
+    opts = opts || {};
+    const L = [];
+    const p = (c, v) => { L.push(String(c)); L.push(String(v)); };
+    const f = (n) => (Math.round(n * 1000) / 1000).toString();
+    const layers = new Map();
+    const lay = (n, col) => { if (!layers.has(n)) layers.set(n, col || 7); return n; };
+    const ents = [];
+    const line = (layer, a, b) => ents.push(["LINE", layer, a, b]);
+    // original geometry
+    if (opts.keepOriginal !== false) for (const s of res.segs) line(lay(s.layer || "0", s.kind === "door" ? 3 : s.kind === "window" ? 4 : 8), { x: s.x1, y: s.y1 }, { x: s.x2, y: s.y2 });
+    const LG = lay("배치-곤돌라", 2), LC = lay("배치-계산대", 1), LM = lay("배치-먹통", 9), LT = lay("배치-글씨", 7);
+    const codes = new Map();
+    res.units.forEach((u) => { const m = u.code.match(/^(GE?)-(\d+)-(\d+)$/); codes.set(u.code, { w: u.w, d: u.d }); });
+    const blocks = [];
+    for (const [name, sz] of codes) {
+      const e = [];
+      const hw = sz.w / 2, hd = sz.d / 2, c = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]];
+      for (let i = 0; i < 4; i++) e.push(["LINE", "0", { x: c[i][0], y: c[i][1] }, { x: c[(i + 1) % 4][0], y: c[(i + 1) % 4][1] }]);
+      e.push(["TEXT", "0", { x: 0, y: 0 }, Math.min(120, sz.d * 0.25), name, 0]);
+      blocks.push([name, e]);
+    }
+    if (res.checkout) {
+      const ch = res.checkout, e = [];
+      const toLocal = (pt) => { const r = -ch.rot * Math.PI / 180, x = pt.x - ch.cx, y = pt.y - ch.cy; return { x: x * Math.cos(r) - y * Math.sin(r), y: x * Math.sin(r) + y * Math.cos(r) }; };
+      const addPoly = (pts) => pts.forEach((pt, i) => e.push(["LINE", "0", toLocal(pt), toLocal(pts[(i + 1) % pts.length])]));
+      ch.parts.forEach((pa) => { addPoly(pa.pts); const c = pa.pts.reduce((a, q) => ({ x: a.x + q.x / 4, y: a.y + q.y / 4 }), { x: 0, y: 0 }); e.push(["TEXT", "0", toLocal(c), 110, pa.name, 0]); });
+      blocks.push(["CHECKOUT-AUTO", e]);
+    }
+    res.units.forEach((u) => ents.push(["INSERT", LG, u.code, { x: u.cx, y: u.cy }, u.kind === "center" ? (u.rot || 0) : u.rot]));
+    if (res.checkout) ents.push(["INSERT", LC, "CHECKOUT-AUTO", { x: res.checkout.cx, y: res.checkout.cy }, res.checkout.rot]);
+    res.mukt.forEach((m) => { const q = m.pts; for (let i = 0; i < 4; i++) line(LM, q[i], q[(i + 1) % 4]); line(LM, q[0], q[2]); line(LM, q[1], q[3]); });
+    if (res.entrance) ents.push(["TEXT", LT, { x: res.entrance.x, y: res.entrance.y }, 250, "입구", 0]);
+
+    const writeEnt = (e) => {
+      if (e[0] === "LINE") { p(0, "LINE"); p(8, esc(e[1])); p(10, f(e[2].x)); p(20, f(e[2].y)); p(30, 0); p(11, f(e[3].x)); p(21, f(e[3].y)); p(31, 0); }
+      else if (e[0] === "TEXT") { p(0, "TEXT"); p(8, esc(e[1])); p(10, f(e[2].x)); p(20, f(e[2].y)); p(30, 0); p(40, f(e[3])); p(1, esc(e[4])); p(50, f(e[5] || 0)); p(72, 1); p(11, f(e[2].x)); p(21, f(e[2].y)); p(31, 0); p(73, 2); }
+      else if (e[0] === "INSERT") { p(0, "INSERT"); p(8, esc(e[1])); p(2, esc(e[2])); p(10, f(e[3].x)); p(20, f(e[3].y)); p(30, 0); p(41, 1); p(42, 1); p(43, 1); p(50, f(((e[4] || 0) % 360 + 360) % 360)); }
+    };
+    // extents
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    res.segs.forEach((s) => { x0 = Math.min(x0, s.x1, s.x2); x1 = Math.max(x1, s.x1, s.x2); y0 = Math.min(y0, s.y1, s.y2); y1 = Math.max(y1, s.y1, s.y2); });
+    p(0, "SECTION"); p(2, "HEADER"); p(9, "$ACADVER"); p(1, "AC1009"); p(9, "$INSBASE"); p(10, 0); p(20, 0); p(30, 0);
+    p(9, "$EXTMIN"); p(10, f(x0)); p(20, f(y0)); p(30, 0); p(9, "$EXTMAX"); p(10, f(x1)); p(20, f(y1)); p(30, 0); p(0, "ENDSEC");
+    p(0, "SECTION"); p(2, "TABLES");
+    p(0, "TABLE"); p(2, "LTYPE"); p(70, 1); p(0, "LTYPE"); p(2, "CONTINUOUS"); p(70, 0); p(3, "Solid line"); p(72, 65); p(73, 0); p(40, 0); p(0, "ENDTAB");
+    p(0, "TABLE"); p(2, "LAYER"); p(70, layers.size + 1);
+    p(0, "LAYER"); p(2, "0"); p(70, 0); p(62, 7); p(6, "CONTINUOUS");
+    for (const [n, col] of layers) { if (n === "0") continue; p(0, "LAYER"); p(2, esc(n)); p(70, 0); p(62, col); p(6, "CONTINUOUS"); }
+    p(0, "ENDTAB");
+    p(0, "TABLE"); p(2, "STYLE"); p(70, 1); p(0, "STYLE"); p(2, "STANDARD"); p(70, 0); p(40, 0); p(41, 1); p(50, 0); p(71, 0); p(42, 2.5); p(3, "txt"); p(4, ""); p(0, "ENDTAB");
+    p(0, "ENDSEC");
+    p(0, "SECTION"); p(2, "BLOCKS");
+    for (const [name, es] of blocks) { p(0, "BLOCK"); p(8, "0"); p(2, esc(name)); p(70, 0); p(10, 0); p(20, 0); p(30, 0); p(3, esc(name)); es.forEach(writeEnt); p(0, "ENDBLK"); p(8, "0"); }
+    p(0, "ENDSEC");
+    p(0, "SECTION"); p(2, "ENTITIES"); ents.forEach(writeEnt); p(0, "ENDSEC"); p(0, "EOF");
+    return L.join("\r\n") + "\r\n";
+  }
+
+  // ---------- DXF writer using the company block library (template from 따미's drawings) ----------
+  function toDXFLib(res, tplText) {
+    const L = tplText.split(/\r?\n/);
+    if (L[L.length - 1] === "") L.pop();
+    const pairs = []; for (let i = 0; i + 1 < L.length; i += 2) pairs.push([L[i].trim(), L[i + 1]]);
+    const find = (pred, from = 0) => { for (let i = from; i < pairs.length; i++) if (pred(pairs[i], i)) return i; return -1; };
+    // handles
+    const hs = find((p) => p[0] === "9" && p[1].trim() === "$HANDSEED");
+    let seed = parseInt(pairs[hs + 1][1].trim(), 16);
+    const H = () => (seed++).toString(16).toUpperCase();
+    // model space block record
+    let ms = null, layerTable = null, ph = null, entEnd = -1, layerEndtab = -1;
+    const layers = new Set(), blocksIn = new Set();
+    let section = "", table = "";
+    for (let i = 0; i < pairs.length; i++) {
+      const [c, v0] = pairs[i], v = v0.trim();
+      if (c === "0" && v === "SECTION") { section = pairs[i + 1][1].trim(); continue; }
+      if (c === "0" && v === "ENDSEC" && section === "ENTITIES") entEnd = i;
+      if (section === "TABLES") {
+        if (c === "0" && v === "TABLE") { table = pairs[i + 1][1].trim(); if (table === "LAYER") { const j = find((p) => p[0] === "5", i); layerTable = pairs[j][1].trim(); } }
+        if (c === "0" && v === "ENDTAB" && table === "LAYER") layerEndtab = i;
+        if (c === "0" && v === "LAYER") { const n = find((p) => p[0] === "2", i); layers.add(pairs[n][1]); const q = find((p) => p[0] === "390" || p[0] === "0", i + 1); if (pairs[q][0] === "390" && !ph) ph = pairs[q][1].trim(); }
+        if (c === "0" && v === "BLOCK_RECORD") { const n = find((p) => p[0] === "2", i); const h = find((p) => p[0] === "5", i); const nm = pairs[n][1]; blocksIn.add(nm); if (nm === "*Model_Space") ms = pairs[h][1].trim(); }
+      }
+    }
+    if (!ms || entEnd < 0 || layerEndtab < 0) throw new Error("template");
+    const f = (n) => (Math.round(n * 1000) / 1000).toString();
+    const out = [];
+    const p = (c, v) => out.push([String(c), String(v)]);
+    const newLayers = [];
+    const lay = (n, col) => { n = n || "0"; if (!layers.has(n)) { layers.add(n); newLayers.push([n, col || 7]); } return n; };
+    const ent = (type, layer, sub) => { p(0, type); p(5, H()); p(330, ms); p(100, "AcDbEntity"); p(8, layer); p(100, sub); };
+    const line = (layer, a, b) => { ent("LINE", layer, "AcDbLine"); p(10, f(a.x)); p(20, f(a.y)); p(30, 0); p(11, f(b.x)); p(21, f(b.y)); p(31, 0); };
+    const text = (layer, at, h, s, rot) => { ent("TEXT", layer, "AcDbText"); p(10, f(at.x)); p(20, f(at.y)); p(30, 0); p(40, f(h)); p(1, s); p(50, f(rot || 0)); p(7, STY); p(72, 1); p(11, f(at.x)); p(21, f(at.y)); p(31, 0); p(100, "AcDbText"); p(73, 2); };
+    const STY = tplText.includes("\n나눔고딕\n") ? "나눔고딕" : "Standard";
+    const insert = (layer, name, at, rot, xs) => { ent("INSERT", layer, "AcDbBlockReference"); p(2, name); p(10, f(at.x)); p(20, f(at.y)); p(30, 0); p(41, xs || 1); p(42, 1); p(43, 1); p(50, f(((rot || 0) % 360 + 360) % 360)); };
+    for (const s of res.segs) line(lay(s.layer, s.kind === "door" ? 3 : s.kind === "window" ? 4 : 8), { x: s.x1, y: s.y1 }, { x: s.x2, y: s.y2 });
+    const LG = lay("01. 다이소 집기 - 기본", 7), LC = lay("배치-계산대", 1), LM = lay("배치-먹통", 8), LT = lay("배치-글씨", 7);
+    const missing = new Set();
+    res.units.forEach((u) => { if (!blocksIn.has(u.code)) { missing.add(u.code); return; } insert(LG, u.code, u.ins, u.ins.rot); });
+    if (res.checkout) res.checkout.parts.forEach((pa) => {
+      if (pa.block && blocksIn.has(pa.block)) { insert(LC, pa.block, pa.ins, pa.ins.rot, pa.ins.xs); return; }
+      pa.pts.forEach((q, i) => line(LC, q, pa.pts[(i + 1) % pa.pts.length]));
+      const c = pa.pts.reduce((a, q) => ({ x: a.x + q.x / 4, y: a.y + q.y / 4 }), { x: 0, y: 0 });
+      text(LT, c, 110, pa.name, 0);
+    });
+    res.mukt.forEach((m) => { const q = m.pts; for (let i = 0; i < 4; i++) line(LM, q[i], q[(i + 1) % 4]); line(LM, q[0], q[2]); line(LM, q[1], q[3]); });
+    if (res.entrance) text(LT, { x: res.entrance.x, y: res.entrance.y }, 250, "입구", 0);
+    // layer records
+    const lrec = [];
+    for (const [n, col] of newLayers) { lrec.push(["0", "LAYER"], ["5", H()], ["330", layerTable], ["100", "AcDbSymbolTableRecord"], ["100", "AcDbLayerTableRecord"], ["2", n], ["70", "0"], ["62", String(col)], ["6", "Continuous"], ["370", "-3"]); if (ph) lrec.push(["390", ph]); }
+    const merged = pairs.slice(0, layerEndtab).concat(lrec, pairs.slice(layerEndtab, entEnd), out, pairs.slice(entEnd));
+    const hsi = merged.findIndex((q) => q[0] === "9" && q[1].trim() === "$HANDSEED");
+    merged[hsi + 1] = ["5", seed.toString(16).toUpperCase()];
+    return { text: merged.map(([c, v]) => c + "\n" + v).join("\n") + "\n", missing: [...missing] };
+  }
+
+
+  // ---------- keep the uploaded DXF byte-for-byte and add the layout on top ----------
+  function appendToOriginal(bytes, res, tplText) {
+    const dec = new TextDecoder("windows-1252");
+    const S = dec.decode(bytes);
+    // tokenize into pairs with offsets
+    const toks = [];
+    let pos = 0; const N = S.length;
+    const nextLine = () => { if (pos >= N) return null; let e = S.indexOf("\n", pos); if (e < 0) e = N; const st = pos; pos = e + 1; let t = S.slice(st, e); if (t.endsWith("\r")) t = t.slice(0, -1); return { st, t }; };
+    while (true) { const a = nextLine(); if (!a) break; const b = nextLine(); if (!b) break; toks.push({ c: a.t.trim(), v: b.t, vt: b.t.trim(), st: a.st, vst: b.st, end: pos }); }
+    const EOL = S.indexOf("\r\n") >= 0 ? "\r\n" : "\n";
+    const verI = toks.findIndex((t) => t.c === "9" && t.vt === "$ACADVER");
+    const ver = verI >= 0 ? toks[verI + 1].vt : "AC1009";
+    if (ver < "AC1015") throw new Error("old-dxf");
+    const utf8 = ver >= "AC1021";
+    const encTxt = (str) => utf8 ? new TextEncoder().encode(str) : new TextEncoder().encode(str.replace(/[^\x00-\x7e]/g, (ch) => "\\U+" + ch.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")));
+    const key = (name) => dec.decode(encTxt(name)).toUpperCase(); // how a name looks in this file
+    let section = "", table = "", tableHandle = {}, endtab = {}, names = { LAYER: new Set(), STYLE: new Set(), BLOCK_RECORD: new Set(), LTYPE: new Set() };
+    let ms = null, ph = null, hsI = -1, blocksEnd = -1, entEnd = -1;
+    for (let i = 0; i < toks.length; i++) {
+      const t = toks[i];
+      if (t.c === "9" && t.vt === "$HANDSEED") hsI = i + 1;
+      if (t.c === "0" && t.vt === "SECTION") { section = toks[i + 1].vt; continue; }
+      if (t.c === "0" && t.vt === "ENDSEC") { if (section === "BLOCKS") blocksEnd = t.st; if (section === "ENTITIES") entEnd = t.st; section = ""; }
+      if (section !== "TABLES") continue;
+      if (t.c === "0" && t.vt === "TABLE") { table = toks[i + 1].vt; for (let j = i + 1; j < i + 6; j++) if (toks[j].c === "5") { tableHandle[table] = toks[j].vt; break; } }
+      if (t.c === "0" && t.vt === "ENDTAB") endtab[table] = t.st;
+      if (t.c === "0" && (t.vt === "LAYER" || t.vt === "STYLE" || t.vt === "BLOCK_RECORD" || t.vt === "LTYPE")) {
+        let nm = null, h = null, p390 = null;
+        for (let j = i + 1; j < toks.length && toks[j].c !== "0"; j++) { if (toks[j].c === "2" && nm === null) nm = toks[j].vt; if (toks[j].c === "5") h = toks[j].vt; if (toks[j].c === "390") p390 = toks[j].vt; }
+        if (nm !== null) names[t.vt].add(nm.toUpperCase());
+        if (t.vt === "BLOCK_RECORD" && nm && nm.toUpperCase() === "*MODEL_SPACE") ms = h;
+        if (t.vt === "LAYER" && p390 && !ph) ph = p390;
+      }
+    }
+    if (hsI < 0 || !ms || blocksEnd < 0 || entEnd < 0 || endtab.LAYER == null || endtab.BLOCK_RECORD == null || endtab.STYLE == null) throw new Error("structure");
+    let seed = parseInt(toks[hsI].vt, 16);
+    const H = () => (seed++).toString(16).toUpperCase();
+    const fmt = (c) => String(c).padStart(3, " ");
+    const join = (pairs) => pairs.map(([c, v]) => fmt(c) + EOL + v).join(EOL) + EOL;
+
+    // template pieces
+    const TL = tplText.split(/\r?\n/); const tp = []; for (let i = 0; i + 1 < TL.length; i += 2) tp.push([TL[i].trim(), TL[i + 1]]);
+    const recEnd = (i) => { let j = i + 1; while (j < tp.length && tp[j][0] !== "0") j++; return j; };
+    const tplRecord = (type, name) => { let tb = ""; for (let i = 0; i < tp.length; i++) { if (tp[i][0] === "0" && tp[i][1] === type) { const e = recEnd(i); const n = tp.slice(i, e).find((q) => q[0] === "2"); if (n && n[1] === name) return tp.slice(i, e); } } return null; };
+    const tplBlock = (name) => {
+      for (let i = 0; i < tp.length; i++) if (tp[i][0] === "0" && tp[i][1] === "BLOCK") {
+        const e = recEnd(i); const n = tp.slice(i, e).find((q) => q[0] === "2");
+        if (n && n[1] === name) { let j = i; while (!(tp[j][0] === "0" && tp[j][1] === "ENDBLK")) j++; return tp.slice(i, recEnd(j)); }
+      }
+      return null;
+    };
+    const clean = (pairs) => { const out = []; let skip = false; for (const q of pairs) { if (q[0] === "102") { skip = q[1].startsWith("{"); continue; } if (skip) continue; const c = +q[0]; if (c >= 1000 || c === 310) continue; out.push(q.slice()); } return out; };
+    const remap = (pairs, fixedOwner) => {
+      const m = new Map(); pairs.forEach((q) => { if (q[0] === "5") m.set(q[1].trim(), H()); });
+      return pairs.map((q, k) => {
+        if (["5", "330", "340", "360"].includes(q[0])) { const v = q[1].trim(); if (m.has(v)) return [q[0], m.get(v)]; if (q[0] === "330" && fixedOwner && k < 6) return [q[0], fixedOwner]; if (q[0] === "340") return [q[0], "0"]; }
+        return q;
+      });
+    };
+    const addTables = { LAYER: [], STYLE: [], BLOCK_RECORD: [], LTYPE: [] }, addBlocks = [];
+    const ensureLayer = (n, col) => { if (names.LAYER.has(key(n))) return n; names.LAYER.add(key(n)); const r = [["0", "LAYER"], ["5", H()], ["330", tableHandle.LAYER], ["100", "AcDbSymbolTableRecord"], ["100", "AcDbLayerTableRecord"], ["2", n], ["70", "0"], ["62", String(col || 7)], ["6", "Continuous"], ["370", "-3"]]; if (ph) r.push(["390", ph]); addTables.LAYER.push(...r); return n; };
+    const ensureStyle = (n) => { if (names.STYLE.has(key(n))) return; const r = tplRecord("STYLE", n); if (!r) return; names.STYLE.add(key(n)); addTables.STYLE.push(...remap(clean(r), tableHandle.STYLE).map((q, k) => q[0] === "330" && k < 6 ? ["330", tableHandle.STYLE] : q)); };
+    const ensureLtype = (n) => { if (!n || /^(bylayer|byblock|continuous)$/i.test(n) || names.LTYPE.has(key(n)) || endtab.LTYPE == null) return; const r = tplRecord("LTYPE", n); if (!r) return; names.LTYPE.add(key(n)); addTables.LTYPE.push(...remap(clean(r)).map((q, k) => q[0] === "330" && k < 6 ? ["330", tableHandle.LTYPE] : q)); };
+    const ensureBlock = (name) => {
+      if (names.BLOCK_RECORD.has(key(name))) return true;
+      const br = tplRecord("BLOCK_RECORD", name), bk = tplBlock(name);
+      if (!br || !bk) return false;
+      names.BLOCK_RECORD.add(key(name));
+      const both = remap(clean(br).concat(clean(bk)));
+      const brLen = clean(br).length;
+      const rec = both.slice(0, brLen).map((q, k) => q[0] === "330" && k < 6 ? ["330", tableHandle.BLOCK_RECORD] : q);
+      const blk = both.slice(brLen);
+      const nested = [];
+      blk.forEach((q, k) => {
+        if (q[0] === "8") ensureLayer(q[1], 7);
+        if (q[0] === "7") ensureStyle(q[1]);
+        if (q[0] === "6") ensureLtype(q[1]);
+        if (q[0] === "2" && k > 0) { for (let j = k - 1; j >= 0; j--) if (blk[j][0] === "0") { if (blk[j][1] === "INSERT") nested.push(q[1]); break; } }
+      });
+      addTables.BLOCK_RECORD.push(...rec); addBlocks.push(...blk);
+      nested.forEach((n) => ensureBlock(n)); // blocks used inside this block (e.g. 카운터, 포장대700 inside pos700)
+      return true;
+    };
+    // entities
+    const u = res.unit || 1, f = (n) => (Math.round(n / u * 1000) / 1000).toString(), sc = String(1 / u);
+    const ents = [];
+    const ent = (type, layer, sub) => { ents.push(["0", type], ["5", H()], ["330", ms], ["100", "AcDbEntity"], ["8", layer], ["100", sub]); };
+    const line = (layer, a, b) => { ent("LINE", layer, "AcDbLine"); ents.push(["10", f(a.x)], ["20", f(a.y)], ["30", "0"], ["11", f(b.x)], ["21", f(b.y)], ["31", "0"]); };
+    const STY = (ensureStyle("나눔고딕"), names.STYLE.has(key("나눔고딕")) ? "나눔고딕" : "Standard");
+    const text = (layer, at, h, str) => { ent("TEXT", layer, "AcDbText"); ents.push(["10", f(at.x)], ["20", f(at.y)], ["30", "0"], ["40", f(h)], ["1", str], ["50", "0"], ["7", STY], ["72", "1"], ["11", f(at.x)], ["21", f(at.y)], ["31", "0"], ["100", "AcDbText"], ["73", "2"]); };
+    const insert = (layer, name, at, rot, xs) => { ent("INSERT", layer, "AcDbBlockReference"); ents.push(["2", name], ["10", f(at.x)], ["20", f(at.y)], ["30", "0"], ["41", String((xs || 1) / u)], ["42", sc], ["43", sc], ["50", String(Math.round((((rot || 0) % 360 + 360) % 360) * 1e6) / 1e6)]); };
+    const LG = ensureLayer("01. 다이소 집기 - 기본", 7), LC = ensureLayer("배치-계산대", 1), LM = ensureLayer("먹통", 8), LT = ensureLayer("배치-글씨", 7);
+    const missing = new Set();
+    for (const un of res.units) { if (!ensureBlock(un.code)) { missing.add(un.code); continue; } insert(LG, un.code, un.ins, un.ins.rot); }
+    if (res.checkout) res.checkout.parts.forEach((pa) => {
+      if (pa.block && ensureBlock(pa.block)) { insert(LC, pa.block, pa.ins, pa.ins.rot, pa.ins.xs); return; }
+      pa.pts.forEach((q, i) => line(LC, q, pa.pts[(i + 1) % pa.pts.length]));
+      const c = pa.pts.reduce((a, q) => ({ x: a.x + q.x / 4, y: a.y + q.y / 4 }), { x: 0, y: 0 });
+      text(LT, c, 110, pa.name);
+    });
+    // 먹통: closed rectangle + label, like yesterday's draft
+    res.mukt.forEach((m) => {
+      const q = m.pts; ent("LWPOLYLINE", LM, "AcDbPolyline"); ents.push(["90", "4"], ["70", "1"]); q.forEach((pt) => ents.push(["10", f(pt.x)], ["20", f(pt.y)]));
+      const c = q.reduce((a, pt) => ({ x: a.x + pt.x / 4, y: a.y + pt.y / 4 }), { x: 0, y: 0 });
+      ent("MTEXT", LM, "AcDbMText"); ents.push(["10", f(c.x)], ["20", f(c.y)], ["30", "0"], ["40", f(80)], ["41", "0"], ["71", "5"], ["72", "1"], ["1", "먹통"], ["7", STY]);
+    });
+    // splice
+    const cuts = [
+      [endtab.LAYER, join(addTables.LAYER)], [endtab.STYLE, join(addTables.STYLE)], [endtab.LTYPE != null ? endtab.LTYPE : endtab.LAYER, join(addTables.LTYPE)], [endtab.BLOCK_RECORD, join(addTables.BLOCK_RECORD)],
+      [blocksEnd, join(addBlocks)], [entEnd, join(ents)],
+    ].filter((c) => c[1].trim()).sort((a, b) => a[0] - b[0]);
+    const parts = []; let last = 0;
+    const hsTok = toks[hsI];
+    const pieces = cuts.concat([[hsTok.vst, null]]).sort((a, b) => a[0] - b[0]);
+    for (const [at, str] of pieces) {
+      parts.push(bytes.subarray(last, at));
+      if (str === null) { // replace the $HANDSEED value line
+        const lineEnd = S.indexOf("\n", at);
+        parts.push(encTxt(seed.toString(16).toUpperCase() + (S[lineEnd - 1] === "\r" ? "\r" : "")));
+        last = lineEnd;
+      } else { parts.push(encTxt(str)); last = at; }
+    }
+    parts.push(bytes.subarray(last));
+    return { parts, missing: [...missing], ver };
+  }
+
+  const API = { plan, toDXF, toDXFLib, appendToOriginal, fitWall, fillCenter, extract, DEF };
+  if (typeof module !== "undefined" && module.exports) module.exports = API; else root.GPlan = API;
+})(typeof self !== "undefined" ? self : this);
