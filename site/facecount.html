@@ -634,6 +634,7 @@ function decode(buf) {
 }
 
 async function load(file) {
+  if (/security_policy|blocked/i.test(file.name) || file.size === 0) { status("회사 보안 프로그램이 파일을 막아서 빈 파일이 들어왔어요. 보안 담당자에게 이 사이트에서 파일 선택을 허용해 달라고 요청하거나, 파일 버전(HTML)을 PC에 받아서 열어 주세요.", true); return; }
   if (!/\.dxf$/i.test(file.name)) { status("DXF 파일만 읽을 수 있어요. CAD에서 DXF로 저장해서 올려주세요.", true); return; }
   if (!window.DxfParser) { status("도면 해석 도구를 불러오지 못했어요. 새로고침 후 다시 시도해주세요.", true); return; }
   if (!$("store").value.trim()) $("store").value = file.name.replace(/\.dxf$/i, "");
