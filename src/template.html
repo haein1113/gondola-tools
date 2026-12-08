@@ -35,8 +35,11 @@ button:disabled{opacity:.45;cursor:default}
 .status{font-size:14px;color:var(--mute);min-height:1.5em}
 .status.err{color:var(--acc)}
 .sheet{background:var(--paper);border:1px solid var(--line);border-radius:10px;display:grid;grid-template-columns:minmax(0,1fr) 300px;overflow:hidden}
-.plan{position:relative;min-height:440px;background-color:var(--paper);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px;border-right:1px solid var(--line)}
-.plan svg{position:absolute;inset:0;width:100%;height:100%}
+.plan{position:relative;overflow:hidden;min-height:440px;min-width:0;background-color:var(--paper);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px;border-right:1px solid var(--line)}
+.plan svg{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+.plan svg.drag{cursor:grabbing}
+.zoombar{position:absolute;right:12px;bottom:12px;z-index:2;display:flex;gap:4px}
+.zoombar button{min-height:34px;min-width:34px;padding:0 10px;font-size:15px;background:var(--paper)}
 .plan .empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);text-align:center;padding:24px}
 .focusbar{position:absolute;top:12px;left:12px;z-index:2;display:flex;gap:8px;align-items:center;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:6px 6px 6px 12px;font-size:14px;box-shadow:0 2px 8px rgb(0 0 0/.08)}
 .focusbar button{min-height:36px;padding:0 12px}
@@ -191,7 +194,7 @@ let result = null;      // analyze output
 let faces = [];         // enriched faces
 let overrides = {};     // face index -> category
 let focusCat = null, selFace = null;
-let floors = [], curFloor = null; // floor plans found in one DXF; null = all floors
+let floors = [], curFloor = null, planView = null; // planView = current zoom/pan viewBox // floor plans found in one DXF; null = all floors
 const V = () => (curFloor === null ? faces : faces.filter((f) => f.floor === curFloor));
 const floorName = (id) => (floors.find((f) => f.id === id) || {}).name || "";
 
@@ -244,7 +247,7 @@ async function load(file) {
     await new Promise((r) => setTimeout(r, 30));
     const dxf = new DxfParser().parseSync(txt);
     result = G.analyze(dxf);
-    floors = G.detectFloors(result, dxf); curFloor = null;
+    floors = G.detectFloors(result, dxf); curFloor = null; planView = null;
     overrides = {}; focusCat = null; selFace = null; $("focusBar").classList.add("hidden"); $("focusClear2").classList.add("hidden");
     if (!result.faces.length) { status("곤돌라 블록을 찾지 못했어요. 집기가 G-9-17 같은 코드 이름의 블록으로 들어 있는지 확인해주세요.", true); return; }
     classify();
@@ -299,7 +302,7 @@ function renderFloors() {
 }
 $("floorBar").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-fl]"); if (!b) return;
-  curFloor = b.dataset.fl === "all" ? null : +b.dataset.fl; selFace = null;
+  curFloor = b.dataset.fl === "all" ? null : +b.dataset.fl; selFace = null; planView = null;
   renderAll();
 });
 $("floorBar").addEventListener("dblclick", (e) => {
@@ -364,15 +367,18 @@ function renderPlan() {
   const onFl = (wb) => curFloor === null || G.floorOf(wb, floors) === curFloor;
   const plan = $("plan");
   $("planEmpty").classList.toggle("hidden", !!faces.length);
-  plan.querySelector("svg")?.remove();
+  plan.querySelector("svg")?.remove(); plan.querySelector(".zoombar")?.remove();
   if (!faces.length) return;
   const fx = [...new Map(result.faces.map((f) => [f.fi, f.f])).values()].filter((f) => onFl(f.wb));
   const spx = result.specials.filter((s) => onFl(s.wb));
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   fx.concat(spx.map((s) => ({ wb: s.wb }))).forEach(({ wb }) => { x0 = Math.min(x0, wb.x0); y0 = Math.min(y0, wb.y0); x1 = Math.max(x1, wb.x1); y1 = Math.max(y1, wb.y1); });
   const pad = 600; x0 -= pad; y0 -= pad; x1 += pad; y1 += pad;
+  if (curFloor === null && floors.length > 1) y1 += Math.max(x1 - x0, y1 - y0) / 30;
   const W = x1 - x0, H = y1 - y0;
-  plan.style.aspectRatio = `${W} / ${H}`;
+  // keep the box a sensible shape; very wide or tall drawings are fitted inside it (zoom in to look closer)
+  plan.style.aspectRatio = "";
+  plan.style.height = `${Math.round(Math.min(window.innerHeight * 0.78, Math.max(440, (plan.clientWidth || 800) * H / W)))}px`;
   const P = (p) => `${(p.x - x0).toFixed(0)},${(y1 - p.y).toFixed(0)}`;
   let s = `<svg viewBox="0 0 ${W.toFixed(0)} ${H.toFixed(0)}" role="img" aria-label="곤돌라 평면도"><defs><pattern id="hatch" width="160" height="160" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="50" height="160" fill="var(--mute)" opacity=".5"/></pattern></defs>`;
   spx.filter((sp) => !sp.counted).forEach((sp) => { const b = sp.wb; s += `<rect x="${b.x0 - x0}" y="${y1 - b.y1}" width="${b.x1 - b.x0}" height="${b.y1 - b.y0}" fill="var(--mute)" fill-opacity=".25" stroke="var(--mute)" stroke-width="20"><title>${esc(sp.name)} (특화집기 · 매핑표에 없어 면수 제외)</title></rect>`; });
@@ -393,9 +399,44 @@ function renderPlan() {
     const strokeC = sel ? "var(--ink)" : isPending(fc) ? "var(--acc)" : "none";
     s += `<polygon class="face" data-i="${fc.i}" points="${poly.map(P).join(" ")}" fill="${color(fc.cat)}" stroke="${strokeC}" stroke-width="${sel ? 70 : 45}"${dim} style="cursor:pointer"><title>${esc((fc.cat || "미분류") + " · " + fc.code + (fc.label ? " · " + fc.label : ""))}</title></polygon>`;
   });
+  // floor names over each plan in the all-floors view
+  if (curFloor === null && floors.length > 1) {
+    const fz = Math.max(W, H) / 45;
+    floors.forEach((f) => { s += `<text x="${(f.box.x0 - x0).toFixed(0)}" y="${(y1 - f.box.y1 - fz * 0.6).toFixed(0)}" font-size="${fz.toFixed(0)}" font-weight="700" fill="var(--ink)">${esc(f.name)}</text>`; });
+  }
   s += "</svg>";
   plan.insertAdjacentHTML("beforeend", s);
-  plan.querySelector("svg").addEventListener("click", (e) => { const t = e.target.closest(".face"); if (t) { selFace = +t.dataset.i; renderPlan(); renderInsp(); } else if (focusCat !== null) setFocus(null); });
+  const svg = plan.querySelector("svg");
+  // zoom (wheel, +/-) and pan (drag); a drag is not a click
+  const base = [0, 0, W, H];
+  let v = planView || base.slice();
+  const apply = () => { svg.setAttribute("viewBox", v.map((n) => n.toFixed(0)).join(" ")); planView = v; };
+  const toSvg = (cx, cy) => { const m = svg.getScreenCTM(); if (!m) return { x: v[0] + v[2] / 2, y: v[1] + v[3] / 2 }; const p = new DOMPoint(cx, cy).matrixTransform(m.inverse()); return { x: p.x, y: p.y }; };
+  const zoom = (k, c) => {
+    const nw = Math.min(W * 1.5, Math.max(W / 40, v[2] * k)), kk = nw / v[2];
+    v = [c.x - (c.x - v[0]) * kk, c.y - (c.y - v[1]) * kk, v[2] * kk, v[3] * kk]; apply();
+  };
+  apply();
+  svg.addEventListener("wheel", (e) => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.2 : 1 / 1.2, toSvg(e.clientX, e.clientY)); }, { passive: false });
+  let drag = null, moved = false;
+  svg.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, y: e.clientY, v: v.slice(), s: (svg.getScreenCTM() || { a: 1 }).a }; moved = false; });
+  svg.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!moved && Math.hypot(dx, dy) < 4) return;
+    if (!moved) { moved = true; svg.setPointerCapture(e.pointerId); svg.classList.add("drag"); }
+    v = [drag.v[0] - dx / drag.s, drag.v[1] - dy / drag.s, drag.v[2], drag.v[3]]; apply();
+  });
+  const end = () => { drag = null; svg.classList.remove("drag"); };
+  svg.addEventListener("pointerup", end); svg.addEventListener("pointercancel", end);
+  svg.addEventListener("click", (e) => { if (moved) { moved = false; return; } const t = e.target.closest(".face"); if (t) { selFace = +t.dataset.i; renderPlan(); renderInsp(); } else if (focusCat !== null) setFocus(null); });
+  plan.querySelector(".zoombar")?.remove();
+  plan.insertAdjacentHTML("beforeend", '<div class="zoombar"><button data-z="in" aria-label="확대">+</button><button data-z="out" aria-label="축소">−</button><button data-z="fit">전체 맞춤</button></div>');
+  plan.querySelector(".zoombar").addEventListener("click", (e) => {
+    const z = e.target.closest("button")?.dataset.z; if (!z) return;
+    const c = { x: v[0] + v[2] / 2, y: v[1] + v[3] / 2 };
+    if (z === "in") zoom(1 / 1.4, c); else if (z === "out") zoom(1.4, c); else { v = base.slice(); apply(); }
+  });
 }
 
 function renderSum() {
