@@ -401,6 +401,83 @@
     return out;
   }
 
-  const api = { analyze, categorize, judge, smooth, SPECIAL_RULES, DEFAULT_MAP, DEFAULT_CATS, cleanMText };
+  // ---------- floors: one DXF holding several floor plans (1층, 2층, 3층 …) side by side ----------
+  // plans are split where the fixtures leave a wide empty band; each plan takes the nearest "N층 / NF" text as its name
+  function floorWord(t) {
+    const s = cleanMText(String(t || "")).trim();
+    if (s.length > 30) return null;
+    let m = s.match(/(?:^|[^0-9A-Za-z])(?:지하\s*(\d{1,2})\s*층|B(\d{1,2})\s*(?:층|F)?(?![0-9A-Za-z]))/i);
+    if (m) { const n = +(m[1] || m[2]); return { name: `지하${n}층`, num: -n }; }
+    m = s.match(/(?:^|[^0-9A-Za-z\-])(\d{1,2})\s*(?:층|F(?![0-9A-Za-z]))/i);
+    if (m) return { name: `${+m[1]}층`, num: +m[1] };
+    return null;
+  }
+  function detectFloors(res, dxf) {
+    const boxes = [];
+    const fx = new Map(); res.faces.forEach((f) => fx.set(f.fi, f.f.wb));
+    fx.forEach((wb) => boxes.push(wb));
+    (res.countedSpecials || []).forEach((s) => boxes.push(s.wb));
+    if (boxes.length < 2) return [];
+    const ext = (bs) => bs.reduce((a, b) => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) }), { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
+    const split = (bs, depth) => {
+      if (bs.length < 6 || depth > 4) return [bs];
+      const e = ext(bs);
+      let best = null;
+      for (const ax of ["x", "y"]) {
+        const lo = ax + "0", hi = ax + "1", span = e[hi] - e[lo];
+        const iv = bs.map((b) => [b[lo], b[hi]]).sort((p, q) => p[0] - q[0]);
+        let end = iv[0][1];
+        for (let k = 1; k < iv.length; k++) {
+          const gap = iv[k][0] - end;
+          if (gap > Math.max(8000, span * 0.12) && (!best || gap > best.gap)) best = { ax, at: (end + iv[k][0]) / 2, gap };
+          end = Math.max(end, iv[k][1]);
+        }
+      }
+      if (!best) return [bs];
+      const a = bs.filter((b) => (b[best.ax + "0"] + b[best.ax + "1"]) / 2 < best.at), c = bs.filter((b) => (b[best.ax + "0"] + b[best.ax + "1"]) / 2 >= best.at);
+      // a handful of stray fixtures far away is not a floor
+      if (Math.min(a.length, c.length) < 6) return [bs];
+      return split(a, depth + 1).concat(split(c, depth + 1));
+    };
+    const groups = split(boxes, 0);
+    if (groups.length < 2) return [];
+    // floor-name texts (top level only)
+    const words = [];
+    for (const e of dxf.entities || []) {
+      if (e.type !== "TEXT" && e.type !== "MTEXT") continue;
+      const w = floorWord(e.text); if (!w) continue;
+      const p = e.startPoint || e.position; if (!p) continue;
+      words.push({ ...w, x: p.x, y: p.y, h: e.textHeight || e.height || 0 });
+    }
+    const fl = groups.map((g, k) => {
+      const box = ext(g), w = box.x1 - box.x0, h = box.y1 - box.y0, m = Math.max(w, h) * 0.35;
+      const near = words.filter((t) => t.x > box.x0 - m && t.x < box.x1 + m && t.y > box.y0 - m && t.y < box.y1 + m);
+      // the biggest, then nearest floor word decides the name
+      const dist = (t) => Math.max(0, box.x0 - t.x, t.x - box.x1) + Math.max(0, box.y0 - t.y, t.y - box.y1);
+      near.sort((p, q) => (q.h - p.h) || (dist(p) - dist(q)));
+      return { box, name: near.length ? near[0].name : null, num: near.length ? near[0].num : null, ord: k };
+    });
+    const names = fl.map((f) => f.name).filter(Boolean);
+    const named = names.length === fl.length && new Set(names).size === names.length;
+    if (named) fl.sort((a, b) => a.num - b.num);
+    else {
+      // reading order: left to right, then top to bottom
+      fl.sort((a, b) => (Math.abs(a.box.y1 - b.box.y1) > Math.max(a.box.y1 - a.box.y0, b.box.y1 - b.box.y0) / 2 ? b.box.y1 - a.box.y1 : a.box.x0 - b.box.x0));
+      fl.forEach((f, k) => { f.name = `${k + 1}층`; f.guessed = true; });
+    }
+    return fl.map((f, k) => ({ id: k, name: f.name, guessed: !!f.guessed, box: f.box }));
+  }
+  function floorOf(wb, floors) {
+    if (!floors || !floors.length) return null;
+    const cx = (wb.x0 + wb.x1) / 2, cy = (wb.y0 + wb.y1) / 2;
+    let best = null, bd = Infinity;
+    for (const f of floors) {
+      const b = f.box, d = Math.max(0, b.x0 - cx, cx - b.x1) + Math.max(0, b.y0 - cy, cy - b.y1);
+      if (d < bd) { bd = d; best = f.id; }
+    }
+    return best;
+  }
+
+  const api = { analyze, categorize, judge, smooth, detectFloors, floorOf, floorWord, SPECIAL_RULES, DEFAULT_MAP, DEFAULT_CATS, cleanMText };
   if (typeof module !== "undefined") module.exports = api; else root.GFC = api;
 })(this);

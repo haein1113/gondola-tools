@@ -40,6 +40,10 @@ button:disabled{opacity:.45;cursor:default}
 .plan .empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);text-align:center;padding:24px}
 .focusbar{position:absolute;top:12px;left:12px;z-index:2;display:flex;gap:8px;align-items:center;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:6px 6px 6px 12px;font-size:14px;box-shadow:0 2px 8px rgb(0 0 0/.08)}
 .focusbar button{min-height:36px;padding:0 12px}
+.floorbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 12px}
+.floorbar button{min-height:36px;padding:0 14px}
+.floorbar button.on{background:var(--ink);color:var(--paper)}
+.floorbar .muted{font-size:13px}
 .tb{display:grid;align-content:start}
 .tb>div{padding:14px 16px;border-bottom:1px solid var(--line)}
 .tb .k{font-size:13px;color:var(--mute)}
@@ -101,6 +105,7 @@ summary{cursor:pointer;font-weight:700;font-size:18px;min-height:44px;display:fl
 </div></header>
 
 <main class="band" style="padding-top:0"><div class="wrap">
+  <div class="floorbar hidden" id="floorBar"></div>
   <section class="sheet">
     <div class="plan" id="plan"><div class="focusbar hidden" id="focusBar"><span><span class="chip" id="focusChip"></span><b id="focusTxt"></b> 강조 중</span><button id="focusClear">전체 보기</button></div><div class="empty" id="planEmpty">DXF를 올리면 여기에 곤돌라 평면이 그려져요.<br>면마다 카테고리 색으로 칠해지고, 확인이 필요한 면은 주황 테두리로 표시돼요.</div></div>
     <div class="tb">
@@ -186,6 +191,9 @@ let result = null;      // analyze output
 let faces = [];         // enriched faces
 let overrides = {};     // face index -> category
 let focusCat = null, selFace = null;
+let floors = [], curFloor = null; // floor plans found in one DXF; null = all floors
+const V = () => (curFloor === null ? faces : faces.filter((f) => f.floor === curFloor));
+const floorName = (id) => (floors.find((f) => f.id === id) || {}).name || "";
 
 const mapList = () => {
   const own = new Map(shared.map((m) => [m.k.replace(/\s/g, ""), m.c]));
@@ -236,11 +244,12 @@ async function load(file) {
     await new Promise((r) => setTimeout(r, 30));
     const dxf = new DxfParser().parseSync(txt);
     result = G.analyze(dxf);
+    floors = G.detectFloors(result, dxf); curFloor = null;
     overrides = {}; focusCat = null; selFace = null; $("focusBar").classList.add("hidden"); $("focusClear2").classList.add("hidden");
     if (!result.faces.length) { status("곤돌라 블록을 찾지 못했어요. 집기가 G-9-17 같은 코드 이름의 블록으로 들어 있는지 확인해주세요.", true); return; }
     classify();
     renderAll();
-    status(`${file.name} · 곤돌라 블록 ${new Set(result.faces.map((f) => f.fi)).size}개 · 특화집기 ${(result.countedSpecials || []).length}개 포함 · 매핑표에 없는 특화집기 ${result.specials.filter((s) => !s.counted).length}개 제외`);
+    status(`${file.name} · 곤돌라 블록 ${new Set(result.faces.map((f) => f.fi)).size}개 · 특화집기 ${(result.countedSpecials || []).length}개 포함 · 매핑표에 없는 특화집기 ${result.specials.filter((s) => !s.counted).length}개 제외` + (floors.length ? ` · ${floors.length}개 층으로 나눔` : ""));
   } catch (err) {
     console.error(err);
     status("도면을 읽다가 문제가 생겼어요. DXF로 다시 저장해서 올려보세요.", true);
@@ -258,7 +267,7 @@ function classify() {
     const saved = exact(f.label);
     const mixed = j.mixed && !saved; // a label saved as a whole is confirmed
     const check = !f.forceCat && (!auto || f.src !== "도면" || mixed);
-    return { i, f, code: f.code, height: f.height, wall: f.height >= 2100, label: f.label, src: f.src || "없음", auto, cat, mixed, check };
+    return { i, f, code: f.code, height: f.height, wall: f.height >= 2100, label: f.label, src: f.src || "없음", auto, cat, mixed, check, floor: G.floorOf(f.f.wb, floors) };
   });
   // 1-2 faces of another category boxed in by the same category on both sides follow their neighbours
   const fix = G.smooth(result.chains || [], (i) => faces[i].auto, (i) => faces[i].f.forceCat || !!exact(faces[i].label) || overrides[i] !== undefined);
@@ -272,17 +281,38 @@ function classify() {
   (result.countedSpecials || []).forEach((sp, k) => {
     for (let n = 0; n < sp.n; n++) {
       const i = faces.length;
-      faces.push({ i, special: sp, code: sp.name, height: 0, wall: false, label: sp.name, src: "특화집기", auto: sp.cat, cat: overrides[i] ?? sp.cat, mixed: false, check: false });
+      faces.push({ i, special: sp, code: sp.name, height: 0, wall: false, label: sp.name, src: "특화집기", auto: sp.cat, cat: overrides[i] ?? sp.cat, mixed: false, check: false, floor: G.floorOf(sp.wb, floors) });
     }
   });
 }
 const kind = (f) => f.special ? "특화집기" : f.wall ? "벽면" : "중앙";
 
 // ---------- rendering ----------
-function renderAll() { renderTotals(); renderPlan(); renderSum(); renderSub(); renderChk(); renderDet(); renderMap(); renderInsp(); }
+function renderFloors() {
+  const bar = $("floorBar");
+  bar.classList.toggle("hidden", floors.length < 2);
+  if (floors.length < 2) { bar.innerHTML = ""; return; }
+  const n = (id) => faces.filter((f) => f.floor === id).length;
+  bar.innerHTML = `<button data-fl="all" class="${curFloor === null ? "on" : ""}">전체 ${faces.length}</button>` +
+    floors.map((f) => `<button data-fl="${f.id}" class="${curFloor === f.id ? "on" : ""}" title="더블클릭해서 층 이름 바꾸기">${esc(f.name)} ${n(f.id)}</button>`).join("") +
+    `<span class="muted">${floors.some((f) => f.guessed) ? "층 이름은 도면 순서로 붙였어요. 더블클릭해서 바꿀 수 있어요." : "도면의 층 표기로 나눴어요."}</span>`;
+}
+$("floorBar").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-fl]"); if (!b) return;
+  curFloor = b.dataset.fl === "all" ? null : +b.dataset.fl; selFace = null;
+  renderAll();
+});
+$("floorBar").addEventListener("dblclick", (e) => {
+  const b = e.target.closest("button[data-fl]"); if (!b || b.dataset.fl === "all") return;
+  const f = floors.find((x) => x.id === +b.dataset.fl);
+  const v = (window.prompt("층 이름", f.name) || "").trim();
+  if (v) { f.name = v; f.guessed = false; renderAll(); }
+});
+function renderAll() { renderFloors(); renderTotals(); renderPlan(); renderSum(); renderSub(); renderChk(); renderDet(); renderMap(); renderInsp(); }
 
 // sub-category aggregation: category -> label (spaces ignored) -> [wall, center]
-function subRows() {
+function subRows(list) {
+  const faces = list || V();
   const order = cats(), m = new Map();
   for (const f of faces) {
     const c = f.cat || "미분류";
@@ -317,6 +347,7 @@ function renderSub() {
 const isDone = (fc) => { if (!fc.check) return false; const s = exact(fc.label); return (s && s.c === fc.cat) || overrides[fc.i] !== undefined; };
 const isPending = (fc) => fc.check && !isDone(fc);
 function renderTotals() {
+  const faces = V();
   if (!faces.length) { $("dl").disabled = true; $("dlNote").textContent = downloads ? "" : "이 화면에서는 내려받기를 쓸 수 없어요. claude.ai에서 열어주세요."; return; }
   const w = faces.filter((f) => kind(f) === "벽면").length, sp = faces.filter((f) => f.special).length;
   $("tTotal").textContent = faces.length; $("tWall").textContent = w; $("tCenter").textContent = faces.length - w - sp; $("tSpecial").textContent = sp;
@@ -329,20 +360,23 @@ function renderTotals() {
 }
 
 function renderPlan() {
+  const faces = V();
+  const onFl = (wb) => curFloor === null || G.floorOf(wb, floors) === curFloor;
   const plan = $("plan");
   $("planEmpty").classList.toggle("hidden", !!faces.length);
   plan.querySelector("svg")?.remove();
   if (!faces.length) return;
-  const fx = [...new Map(result.faces.map((f) => [f.fi, f.f])).values()];
+  const fx = [...new Map(result.faces.map((f) => [f.fi, f.f])).values()].filter((f) => onFl(f.wb));
+  const spx = result.specials.filter((s) => onFl(s.wb));
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  fx.concat(result.specials.map((s) => ({ wb: s.wb }))).forEach(({ wb }) => { x0 = Math.min(x0, wb.x0); y0 = Math.min(y0, wb.y0); x1 = Math.max(x1, wb.x1); y1 = Math.max(y1, wb.y1); });
+  fx.concat(spx.map((s) => ({ wb: s.wb }))).forEach(({ wb }) => { x0 = Math.min(x0, wb.x0); y0 = Math.min(y0, wb.y0); x1 = Math.max(x1, wb.x1); y1 = Math.max(y1, wb.y1); });
   const pad = 600; x0 -= pad; y0 -= pad; x1 += pad; y1 += pad;
   const W = x1 - x0, H = y1 - y0;
   plan.style.aspectRatio = `${W} / ${H}`;
   const P = (p) => `${(p.x - x0).toFixed(0)},${(y1 - p.y).toFixed(0)}`;
   let s = `<svg viewBox="0 0 ${W.toFixed(0)} ${H.toFixed(0)}" role="img" aria-label="곤돌라 평면도"><defs><pattern id="hatch" width="160" height="160" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="50" height="160" fill="var(--mute)" opacity=".5"/></pattern></defs>`;
-  result.specials.filter((sp) => !sp.counted).forEach((sp) => { const b = sp.wb; s += `<rect x="${b.x0 - x0}" y="${y1 - b.y1}" width="${b.x1 - b.x0}" height="${b.y1 - b.y0}" fill="var(--mute)" fill-opacity=".25" stroke="var(--mute)" stroke-width="20"><title>${esc(sp.name)} (특화집기 · 매핑표에 없어 면수 제외)</title></rect>`; });
-  (result.countedSpecials || []).forEach((sp) => {
+  spx.filter((sp) => !sp.counted).forEach((sp) => { const b = sp.wb; s += `<rect x="${b.x0 - x0}" y="${y1 - b.y1}" width="${b.x1 - b.x0}" height="${b.y1 - b.y0}" fill="var(--mute)" fill-opacity=".25" stroke="var(--mute)" stroke-width="20"><title>${esc(sp.name)} (특화집기 · 매핑표에 없어 면수 제외)</title></rect>`; });
+  (result.countedSpecials || []).filter((sp) => onFl(sp.wb)).forEach((sp) => {
     const b = sp.wb, fc = faces.find((f) => f.special === sp), c = fc ? fc.cat : sp.cat;
     const dim = focusCat !== null && c !== focusCat ? ' opacity=".12"' : "";
     s += `<rect class="face" data-i="${fc ? fc.i : ""}" style="cursor:pointer" x="${b.x0 - x0}" y="${y1 - b.y1}" width="${b.x1 - b.x0}" height="${b.y1 - b.y0}" rx="60" fill="${color(c)}" fill-opacity=".55" stroke="${color(c)}" stroke-width="40"${dim}><title>${esc(sp.name + " · " + c + " · " + sp.n + "면 (특화집기)")}</title></rect>`;
@@ -365,6 +399,7 @@ function renderPlan() {
 }
 
 function renderSum() {
+  const faces = V();
   const cnt = (fs) => ["벽면", "중앙", "특화집기"].map((k) => fs.filter((f) => kind(f) === k).length);
   const rows = cats().map((c) => [c, ...cnt(faces.filter((f) => f.cat === c))]).filter((r) => r[1] + r[2] + r[3] > 0);
   const un = faces.filter((f) => !f.cat);
@@ -390,6 +425,7 @@ const catSelect = (fc) => `<select data-i="${fc.i}" aria-label="카테고리">${
 const why = (fc) => fc.special ? "특화집기" : fc.smoothed ? "주변 맞춤" : fc.mixed ? "여러 품목" : fc.src === "도면" ? (fc.auto ? "도면" : "매핑 없음") : fc.src;
 
 function renderChk() {
+  const faces = V();
   const row = (fc) => `<tr data-i="${fc.i}"><td style="white-space:nowrap">${esc(fc.code)}</td><td>${esc(fc.label || "-")}</td><td><span class="tag${fc.auto ? "" : " w"}">${esc(why(fc))}</span></td><td>${catSelect(fc)}${fc.label && fc.label !== "시즌" ? `<label class="muted" style="display:flex;gap:6px;align-items:center;margin-top:4px"><input type="checkbox" data-save="${fc.i}"${(() => { const s = exact(fc.label); return s && s.c === fc.cat ? " checked" : ""; })()}>이 품목명은 앞으로도</label>` : ""}</td></tr>`;
   const list = faces.filter(isPending), done = faces.filter(isDone);
   $("chk").tBodies[0].innerHTML = list.length ? list.map(row).join("") : `<tr><td colspan="4" class="muted">${done.length ? "모두 확인했어요." : "확인할 면이 없어요."}</td></tr>`;
@@ -398,6 +434,7 @@ function renderChk() {
   $("chkDone").tBodies[0].innerHTML = done.map(row).join("");
 }
 function renderDet() {
+  const faces = V();
   $("detN").textContent = faces.length;
   if (!$("detWrap").open) { $("det").tBodies[0].innerHTML = ""; return; }
   const order = cats();
@@ -516,39 +553,66 @@ $("dl").onclick = async () => {
     ws["!merges"] = (ws["!merges"] || []).concat([{ s: { r: 0, c: 0 }, e: { r: 0, c: nc - 1 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: nc - 1 } }]);
     ws["!rows"] = ws["!rows"] || []; ws["!rows"][0] = { hpt: 24 }; ws["!rows"][1] = { hpt: 30 };
   };
-  const det = [["카테고리", "집기 코드", "높이(mm)", "벽면/중앙", "품목명", "판정 근거"]].concat(rows.map((f) => [f.cat || "미분류", f.code, f.special ? "" : f.height, kind(f), f.label || "", why(f)]));
+  const multi = floors.length > 1;
+  const det = [["카테고리", "집기 코드", "높이(mm)", "벽면/중앙", "품목명", "판정 근거"].concat(multi ? ["층"] : [])].concat(rows.map((f) => [f.cat || "미분류", f.code, f.special ? "" : f.height, kind(f), f.label || "", why(f)].concat(multi ? [floorName(f.floor)] : [])));
+  const DC = multi ? 7 : 6, DL = multi ? "G" : "F";
   const ws2 = XL.utils.aoa_to_sheet(det);
   const n = det.length;
   for (let r = 2; r <= n; r++) ws2["D" + r] = { t: "s", v: det[r - 1][3], f: `IF(C${r}="","특화집기",IF(C${r}>=2100,"벽면","중앙"))` };
-  ws2["!cols"] = [{ wch: 22 }, { wch: 11 }, { wch: 10 }, { wch: 10 }, { wch: 30 }, { wch: 12 }];
-  ws2["!autofilter"] = { ref: `A1:F${n}` };
-  styleTable(ws2, 1, n, 6);
-  const used = order.filter((c) => faces.some((f) => f.cat === c));
-  if (faces.some((f) => !f.cat)) used.push("미분류");
-  const sum = [[`${store} 카테고리별 곤돌라 면수`], ["기준: 높이 2100mm 이상 = 벽면, 그 외·GE 엔드 = 중앙, 특화집기는 매핑표 면수 · 매핑표에 없는 특화집기 제외 · 상세 시트에서 자동 집계"], [], ["카테고리", "벽면", "중앙", "특화집기", "합계", "비중"]];
-  const ws1 = XL.utils.aoa_to_sheet(sum);
-  used.forEach((c, i) => {
-    const r = 5 + i, fs = faces.filter((f) => (f.cat || "미분류") === c);
-    const a = fs.filter((f) => kind(f) === "벽면").length, b = fs.filter((f) => kind(f) === "중앙").length, d = fs.filter((f) => f.special).length;
-    ws1["A" + r] = { t: "s", v: c };
-    ws1["B" + r] = { t: "n", v: a, f: `COUNTIFS(상세!$A$2:$A$${n},$A${r},상세!$D$2:$D$${n},"벽면")` };
-    ws1["C" + r] = { t: "n", v: b, f: `COUNTIFS(상세!$A$2:$A$${n},$A${r},상세!$D$2:$D$${n},"중앙")` };
-    ws1["D" + r] = { t: "n", v: d, f: `COUNTIFS(상세!$A$2:$A$${n},$A${r},상세!$D$2:$D$${n},"특화집기")` };
-    ws1["E" + r] = { t: "n", v: a + b + d, f: `B${r}+C${r}+D${r}` };
-    ws1["F" + r] = { t: "n", v: faces.length ? (a + b + d) / faces.length : 0, f: `IF($E$${5 + used.length}=0,0,E${r}/$E$${5 + used.length})` };
-  });
-  const t = 5 + used.length;
-  const tw = faces.filter((f) => kind(f) === "벽면").length, ts = faces.filter((f) => f.special).length;
-  ws1["A" + t] = { t: "s", v: "합계" };
-  ws1["B" + t] = { t: "n", v: tw, f: `SUM(B5:B${t - 1})` };
-  ws1["C" + t] = { t: "n", v: faces.length - tw - ts, f: `SUM(C5:C${t - 1})` };
-  ws1["D" + t] = { t: "n", v: ts, f: `SUM(D5:D${t - 1})` };
-  ws1["E" + t] = { t: "n", v: faces.length, f: `SUM(E5:E${t - 1})` };
-  ws1["F" + t] = { t: "n", v: faces.length ? 1 : 0, f: `SUM(F5:F${t - 1})` };
-  ws1["!ref"] = `A1:F${t}`;
-  ws1["!cols"] = [{ wch: 26 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }];
-  styleTitle(ws1, 6);
-  styleTable(ws1, 4, t, 6, { total: true, pct: [5], boldCol: 4 });
+  ws2["!cols"] = [{ wch: 22 }, { wch: 11 }, { wch: 10 }, { wch: 10 }, { wch: 30 }, { wch: 12 }].concat(multi ? [{ wch: 8 }] : []);
+  ws2["!autofilter"] = { ref: `A1:${DL}${n}` };
+  styleTable(ws2, 1, n, DC);
+  // one summary table: all floors (fl = null) or one floor (counted from 상세 with the 층 column)
+  const summary = (fl) => {
+    const fsAll = fl === null ? faces : faces.filter((f) => f.floor === fl);
+    const fn = fl === null ? "" : floorName(fl);
+    const crit = fl === null ? "" : `,상세!$G$2:$G$${n},"${fn.replace(/"/g, '""')}"`;
+    const used = order.filter((c) => fsAll.some((f) => f.cat === c));
+    if (fsAll.some((f) => !f.cat)) used.push("미분류");
+    const sum = [[`${store}${fn ? " " + fn : ""} 카테고리별 곤돌라 면수`], ["기준: 높이 2100mm 이상 = 벽면, 그 외·GE 엔드 = 중앙, 특화집기는 매핑표 면수 · 매핑표에 없는 특화집기 제외 · 상세 시트에서 자동 집계"], [], ["카테고리", "벽면", "중앙", "특화집기", "합계", "비중"]];
+    const ws1 = XL.utils.aoa_to_sheet(sum);
+    used.forEach((c, i) => {
+      const r = 5 + i, fs = fsAll.filter((f) => (f.cat || "미분류") === c);
+      const a = fs.filter((f) => kind(f) === "벽면").length, b = fs.filter((f) => kind(f) === "중앙").length, d = fs.filter((f) => f.special).length;
+      ws1["A" + r] = { t: "s", v: c };
+      ws1["B" + r] = { t: "n", v: a, f: `COUNTIFS(상세!$A$2:$A$${n},$A${r},상세!$D$2:$D$${n},"벽면"${crit})` };
+      ws1["C" + r] = { t: "n", v: b, f: `COUNTIFS(상세!$A$2:$A$${n},$A${r},상세!$D$2:$D$${n},"중앙"${crit})` };
+      ws1["D" + r] = { t: "n", v: d, f: `COUNTIFS(상세!$A$2:$A$${n},$A${r},상세!$D$2:$D$${n},"특화집기"${crit})` };
+      ws1["E" + r] = { t: "n", v: a + b + d, f: `B${r}+C${r}+D${r}` };
+      ws1["F" + r] = { t: "n", v: fsAll.length ? (a + b + d) / fsAll.length : 0, f: `IF($E$${5 + used.length}=0,0,E${r}/$E$${5 + used.length})` };
+    });
+    const t = 5 + used.length;
+    const tw = fsAll.filter((f) => kind(f) === "벽면").length, ts = fsAll.filter((f) => f.special).length;
+    ws1["A" + t] = { t: "s", v: "합계" };
+    ws1["B" + t] = { t: "n", v: tw, f: `SUM(B5:B${t - 1})` };
+    ws1["C" + t] = { t: "n", v: fsAll.length - tw - ts, f: `SUM(C5:C${t - 1})` };
+    ws1["D" + t] = { t: "n", v: ts, f: `SUM(D5:D${t - 1})` };
+    ws1["E" + t] = { t: "n", v: fsAll.length, f: `SUM(E5:E${t - 1})` };
+    ws1["F" + t] = { t: "n", v: fsAll.length ? 1 : 0, f: `SUM(F5:F${t - 1})` };
+    let last = t;
+    // all-floors sheet: a floor-by-floor table under the category table
+    if (fl === null && multi) {
+      const h = t + 2;
+      ws1["A" + h] = { t: "s", v: "층" }; ws1["B" + h] = { t: "s", v: "벽면" }; ws1["C" + h] = { t: "s", v: "중앙" }; ws1["D" + h] = { t: "s", v: "특화집기" }; ws1["E" + h] = { t: "s", v: "합계" }; ws1["F" + h] = { t: "s", v: "비중" };
+      floors.forEach((f, k) => {
+        const r = h + 1 + k, fs = faces.filter((x) => x.floor === f.id);
+        const a = fs.filter((x) => kind(x) === "벽면").length, b = fs.filter((x) => kind(x) === "중앙").length, d = fs.filter((x) => x.special).length;
+        const q = (kd) => `COUNTIFS(상세!$G$2:$G$${n},$A${r},상세!$D$2:$D$${n},"${kd}")`;
+        ws1["A" + r] = { t: "s", v: f.name };
+        ws1["B" + r] = { t: "n", v: a, f: q("벽면") }; ws1["C" + r] = { t: "n", v: b, f: q("중앙") }; ws1["D" + r] = { t: "n", v: d, f: q("특화집기") };
+        ws1["E" + r] = { t: "n", v: a + b + d, f: `B${r}+C${r}+D${r}` };
+        ws1["F" + r] = { t: "n", v: faces.length ? (a + b + d) / faces.length : 0, f: `IF($E$${t}=0,0,E${r}/$E$${t})` };
+      });
+      last = h + floors.length;
+      styleTable(ws1, h, last, 6, { pct: [5], boldCol: 4 });
+    }
+    ws1["!ref"] = `A1:F${last}`;
+    ws1["!cols"] = [{ wch: 26 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }];
+    styleTitle(ws1, 6);
+    styleTable(ws1, 4, t, 6, { total: true, pct: [5], boldCol: 4 });
+    return ws1;
+  };
+  const ws1 = summary(null);
   const chk = [["집기 코드", "품목명", "판정 근거", "자동 분류", "최종 분류", "상태"]].concat(faces.filter((f) => f.check).sort((a, b) => isDone(a) - isDone(b)).map((f) => [f.code, f.label || "", why(f), f.auto || "미분류", f.cat || "미분류", isDone(f) ? "확인 완료" : "확인 필요"]));
   const ex = [["면수에 넣은 특화집기", "카테고리", "면수"]].concat((result.countedSpecials || []).map((s) => [s.name, s.cat, s.n])).concat([[], ["면수에서 뺀 특화집기 (매핑표에 없음)"]]).concat(result.specials.filter((s) => !s.counted).map((s) => [s.name]));
   const ws3 = XL.utils.aoa_to_sheet(chk.concat([[]], ex));
@@ -556,8 +620,9 @@ $("dl").onclick = async () => {
   if (chk.length) styleTable(ws3, 1, chk.length, 6);
   { const e0 = chk.length + 2; styleTable(ws3, e0, e0 + Math.max(0, (result.countedSpecials || []).length), 3); }
   const wb = XL.utils.book_new();
-  XL.utils.book_append_sheet(wb, ws1, "요약");
-  const sr = subRows();
+  XL.utils.book_append_sheet(wb, ws1, multi ? "요약(전체)" : "요약");
+  if (multi) floors.forEach((f) => XL.utils.book_append_sheet(wb, summary(f.id), f.name.replace(/[\\/?*\[\]:]/g, "").slice(0, 31) || `층${f.id + 1}`));
+  const sr = subRows(faces);
   const subAoa = [["카테고리", "세부 카테고리", "벽면", "중앙", "특화집기", "합계"]].concat(sr.map((r) => [r.c, r.name, r.w, r.n, r.s, r.w + r.n + r.s]));
   const ws4 = XL.utils.aoa_to_sheet(subAoa);
   for (let r = 2; r <= subAoa.length; r++) ws4["F" + r] = { t: "n", v: subAoa[r - 1][5], f: `C${r}+D${r}+E${r}` };
