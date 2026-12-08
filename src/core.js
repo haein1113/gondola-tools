@@ -37,7 +37,7 @@
     ["김치통","밀폐"],["채반","주방 조리/테이블"],["주방와이어","주방 조리/테이블"],["빨대","주방 위생/일회"],
     ["바베큐","캠핑"],["식물재배","원예/조화"],["씨앗","원예/조화"],["분무기","원예/조화"],["물조루","원예/조화"],
     ["캐리어","여행"],["여행압축팩","여행"],["요가","홈트/스포츠"],["커튼","홈데코"],["샤워커튼","욕실"],
-    ["모자","패션"],["스카프","패션"],["핸드워시","화장품/미용"],["바디","화장품/미용"],["BODY","화장품/미용"],["핸드","화장품/미용"],["HAND","화장품/미용"],["SKINCARE","화장품/미용"],["DERMA","화장품/미용"],["마스크팩","화장품/미용"],["MASKPACK","화장품/미용"],["헤어케어","화장품/미용"],["HAIRCARE","화장품/미용"],["에센스","화장품/미용"],["스타일링","화장품/미용"],["토니모리","화장품/미용"],
+    ["모자","패션"],["스카프","패션"],["핸드워시","화장품/미용"],["바디","화장품/미용"],["BODY","화장품/미용"],["핸드","화장품/미용"],["HAND","화장품/미용"],["SKINCARE","화장품/미용"],["DERMA","화장품/미용"],["마스크팩","화장품/미용"],["MASKPACK","화장품/미용"],["헤어케어","화장품/미용"],["HAIRCARE","화장품/미용"],["MENSCARE","화장품/미용"],["MENCARE","화장품/미용"],["맨즈케어","화장품/미용"],["MAKE-UP","화장품/미용"],["에센스","화장품/미용"],["스타일링","화장품/미용"],["토니모리","화장품/미용"],
     ["바구니","수납"],["수납","수납"],["템파보드","수납"],["네트망","수납"],["행거","수납"],["정리","수납"],["커버","홈데코"]
   ];
 
@@ -366,11 +366,11 @@
   const hasCosmeticWord = (label) => { const s = (label || "").replace(/\s/g, "").toUpperCase(); return COSMETIC_WORDS.some((w) => s.includes(w)); };
 
   function categorize(label, map) {
-    const s = (label || "").replace(/\s/g, "").toUpperCase(); // English words match in any case
+    const s = (label || "").replace(/[\s'’‘`]/g, "").toUpperCase(); // any case, spaces and apostrophes ignored (MEN'S CARE = MENSCARE)
     if (!s) return "";
     let best = null;
     for (const [k, c] of map) {
-      const kk = k.replace(/\s/g, "").toUpperCase();
+      const kk = k.replace(/[\s'’‘`]/g, "").toUpperCase();
       if (kk && s.includes(kk) && (!best || kk.length > best[0].length)) best = [kk, c];
     }
     return best ? best[1] : "";
