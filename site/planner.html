@@ -472,6 +472,62 @@ window.GFC_STANDALONE=true;
   }
 
   // ---------- main ----------
+  // columns drawn as plain lines: (1) a small closed outline standing alone, (2) a small box with the column
+  // symbol (+ or X) inside — also when the box is built into a wall (pilaster). Columns block fixtures but never
+  // take wall gondolas.
+  function markColumns(segs) {
+    const isW = (q) => q.kind === "wall" || q.kind === "window";
+    const len = (q) => Math.hypot(q.x2 - q.x1, q.y2 - q.y1);
+    const out = segs.slice();
+    // (2) column symbols
+    const cand = [];
+    out.forEach((q, i) => { const L = len(q); if (L >= 200 && L <= 1900 && q.kind !== "door") cand.push(i); });
+    const cell = 2000, hash = new Map();
+    cand.forEach((i) => { const q = out[i], k = `${Math.floor((q.x1 + q.x2) / 2 / cell)},${Math.floor((q.y1 + q.y2) / 2 / cell)}`; if (!hash.has(k)) hash.set(k, []); hash.get(k).push(i); });
+    const boxes = [];
+    for (const i of cand) {
+      const a = out[i], am = { x: (a.x1 + a.x2) / 2, y: (a.y1 + a.y2) / 2 }, La = len(a);
+      const cx = Math.floor(am.x / cell), cy = Math.floor(am.y / cell);
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const j of hash.get(`${cx + dx},${cy + dy}`) || []) {
+        if (j <= i) continue;
+        const c = out[j], Lc = len(c), cm = { x: (c.x1 + c.x2) / 2, y: (c.y1 + c.y2) / 2 };
+        // two strokes crossing at both middles, roughly at right angles, about the same length
+        if (Math.hypot(am.x - cm.x, am.y - cm.y) > 0.12 * Math.min(La, Lc)) continue;
+        if (Math.max(La, Lc) > 1.6 * Math.min(La, Lc)) continue;
+        const cos = Math.abs(((a.x2 - a.x1) * (c.x2 - c.x1) + (a.y2 - a.y1) * (c.y2 - c.y1)) / (La * Lc));
+        if (cos > 0.5) continue;
+        boxes.push({ x0: Math.min(a.x1, a.x2, c.x1, c.x2) - 60, x1: Math.max(a.x1, a.x2, c.x1, c.x2) + 60, y0: Math.min(a.y1, a.y2, c.y1, c.y2) - 60, y1: Math.max(a.y1, a.y2, c.y1, c.y2) + 60, i, j });
+      }
+    }
+    const inBox = (q, bx) => [q.x1, q.x2].every((x) => x >= bx.x0 && x <= bx.x1) && [q.y1, q.y2].every((y) => y >= bx.y0 && y <= bx.y1);
+    let nSym = 0, nIso = 0;
+    for (const bx of boxes) {
+      const inside = []; out.forEach((q, k) => { if (k !== bx.i && k !== bx.j && isW(q) && inBox(q, bx)) inside.push(k); });
+      if (inside.length < 2) continue; // a cross with no outline around it is not a column
+      nSym++;
+      for (const k of inside.concat([bx.i, bx.j])) out[k] = Object.assign({}, out[k], { kind: "column" });
+    }
+    // (1) small stand-alone outlines
+    const FURN = /fur|가구|집기|desk|chair|table|의자|테이블|equip|기기/i;
+    const ws = []; out.forEach((q, i) => { if (q.kind === "wall" && !FURN.test(q.layer || "")) ws.push(i); });
+    const par = new Map(ws.map((i) => [i, i]));
+    const root = (i) => { while (par.get(i) !== i) { par.set(i, par.get(par.get(i))); i = par.get(i); } return i; };
+    const ends = new Map(), ek = (x, y) => `${Math.round(x / 40)},${Math.round(y / 40)}`;
+    for (const i of ws) { const q = out[i]; for (const [x, y] of [[q.x1, q.y1], [q.x2, q.y2]]) { const k = ek(x, y); if (ends.has(k)) par.set(root(i), root(ends.get(k))); else ends.set(k, i); } }
+    const comp = new Map();
+    for (const i of ws) { const r = root(i); if (!comp.has(r)) comp.set(r, []); comp.get(r).push(i); }
+    for (const list of comp.values()) {
+      if (list.length < 3) continue;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const i of list) { const q = out[i]; x0 = Math.min(x0, q.x1, q.x2); x1 = Math.max(x1, q.x1, q.x2); y0 = Math.min(y0, q.y1, q.y2); y1 = Math.max(y1, q.y1, q.y2); }
+      const w = x1 - x0, h = y1 - y0;
+      if (Math.max(w, h) <= 1300 && Math.min(w, h) >= 200 && Math.max(w, h) <= 1.5 * Math.min(w, h)) { nIso++; for (const i of list) out[i] = Object.assign({}, out[i], { kind: "column" }); }
+    }
+    out.entryLabels = segs.entryLabels;
+    out.colStats = { symbols: nSym, outlines: nIso };
+    return out;
+  }
+
   function plan(dxf, opt) {
     opt = Object.assign({}, DEF, opt || {});
     // every aisle width stays between 1000 and the maximum gap (default 1600)
@@ -490,6 +546,7 @@ window.GFC_STANDALONE=true;
     if (Math.max(b.x1 - b.x0, b.y1 - b.y0) < 500) { // drawn in meters
       unit = 1000; entryLabels = entryLabels.map((p) => ({ x: p.x * 1000, y: p.y * 1000 })); segs = segs.map((s) => Object.assign({}, s, { x1: s.x1 * 1000, y1: s.y1 * 1000, x2: s.x2 * 1000, y2: s.y2 * 1000 })); b = bboxSegs(segs);
     }
+    segs = markColumns(segs);
     if (!opt.gridFixed && (b.x1 - b.x0) * (b.y1 - b.y0) > 2.5e9) { g = 100; opt.grid = 100; } // big stores: coarser grid keeps it quick
     const G = Grid(b, g);
     const O = rasterSegs(G, segs);
@@ -818,7 +875,7 @@ window.GFC_STANDALONE=true;
     if (opt.debug) console.log("colGrid", colGrid.n, "x", colGrid.x.bay, colGrid.x.lines.map((l) => Math.round(l.v) + "/" + l.n).join(" "), "y", colGrid.y.bay, colGrid.y.lines.map((l) => Math.round(l.v) + "/" + l.n).join(" "));
     // columns on a grid don't need an aisle around them: a run may stop right at a column, as in real layouts
     const colM = new Uint8Array(G.N);
-    if (useCols && !opt._noColM) for (const c of colGrid.cols) {
+    if (opt.colAlign !== false && !opt._noColM) for (const c of colGrid.cols) {
       const i0 = Math.max(0, G.ix(c.x0 - 100)), i1 = Math.min(G.W - 1, G.ix(c.x1 + 100)), j0 = Math.max(0, G.iy(c.y0 - 100)), j1 = Math.min(G.H - 1, G.iy(c.y1 + 100));
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) colM[j * G.W + i] = 1;
     }
@@ -871,7 +928,9 @@ window.GFC_STANDALONE=true;
       const headN = Math.max(3, Math.min(opt.maxUnits, opt.headUnits === "auto" || opt.headUnits == null ? opt.maxUnits - 1 : opt.headUnits | 0));
       const headLen = GE_D + headN * 900 + POST;
       // far end: the end of the last stretch along the axis where a whole run width is free and long enough
-      const allA = (t) => { for (let o = -CEN_D / 2 + 25; o <= CEN_D / 2 - 25; o += 100) { const q = alongX ? { x: t, y: c + o } : { x: c + o, y: t }; if (!Aat(q)) return false; } return true; };
+      // a column standing on the 주동선 line doesn't end the band: its columns slide past it
+      const colAt = (q) => { const i = G.ix(q.x), j = G.iy(q.y); return i >= 0 && j >= 0 && i < G.W && j < G.H && colM[j * G.W + i] === 1; };
+      const allA = (t) => { for (let o = -CEN_D / 2 + 25; o <= CEN_D / 2 - 25; o += 100) { const q = alongX ? { x: t, y: c + o } : { x: c + o, y: t }; if (!Aat(q) && !colAt(q)) return false; } return true; };
       let farA = null, t = e0, seenS = false, segStart = null;
       for (let n = 0; n < 4000; n++, t += dir * g) {
         const q = ptAt(t);
@@ -1510,7 +1569,7 @@ window.GFC_STANDALONE=true;
     return { parts, missing: [...missing], ver };
   }
 
-  const API = { plan, toDXF, toDXFLib, appendToOriginal, fitWall, fillCenter, extract, DEF };
+  const API = { plan, toDXF, toDXFLib, appendToOriginal, fitWall, fillCenter, extract, markColumns, DEF };
   if (typeof module !== "undefined" && module.exports) module.exports = API; else root.GPlan = API;
 })(typeof self !== "undefined" ? self : this);
 
