@@ -151,7 +151,7 @@ summary{cursor:pointer;font-weight:700;font-size:18px;min-height:44px;display:fl
 
   <details id="mapWrap"><summary>품목 → 카테고리 매핑표</summary>
     <div class="card" style="margin-top:8px">
-      <p class="muted" style="margin-bottom:10px">품목명에 아래 단어가 들어 있으면 그 카테고리로 분류해요. 여러 단어가 맞으면 더 긴 단어가 이겨요. 여기서 추가한 단어는 이 페이지를 쓰는 모든 사람에게 공유돼요.</p>
+      <p class="muted" id="mintro" style="margin-bottom:10px">품목명에 아래 단어가 들어 있으면 그 카테고리로 분류해요. 여러 단어가 맞으면 더 긴 단어가 이겨요. 여기서 추가한 단어는 이 페이지를 쓰는 모든 사람에게 공유돼요.</p>
       <div class="row" style="margin-bottom:12px">
         <label class="f">단어<input type="text" id="mk" placeholder="예: 냉장고정리"></label>
         <label class="f">카테고리<input type="text" id="mc" list="catList" placeholder="목록에서 고르거나 새로 입력"></label>
@@ -722,7 +722,8 @@ if (STANDALONE) {
   const seed = (window.GFC_SEED || []).filter((m) => !removed.includes(norm(m.k)));
   try { shared = seed.concat(JSON.parse(localStorage.getItem(LS) || "[]")); } catch { shared = seed.slice(); }
   downloads = { save: async ({ filename, data }) => { const a = document.createElement("a"); a.href = URL.createObjectURL(data); a.download = filename; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); return { status: "saved" }; } };
-  $("mstatus").textContent = "파일 버전이에요. 여기서 추가한 단어는 이 브라우저에만 저장돼요.";
+  $("mintro").textContent = "품목명에 아래 단어가 들어 있으면 그 카테고리로 분류해요. 여러 단어가 맞으면 더 긴 단어가 이겨요. '기본'과 '팀 공유분'은 이 사이트에 들어 있는 목록이라 모두에게 똑같이 적용돼요.";
+  $("mstatus").textContent = "여기서 추가하거나 지운 단어는 지금 쓰는 브라우저에만 저장돼요. 다른 사람에게는 적용되지 않아요.";
   $("ver").textContent = `파일 버전 · 매핑표 기준일 ${window.GFC_MAPDATE || "-"}`; $("ver").classList.remove("hidden");
 }
 renderMap();
