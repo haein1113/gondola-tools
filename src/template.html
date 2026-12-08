@@ -569,7 +569,7 @@ $("dl").onclick = async () => {
     const crit = fl === null ? "" : `,상세!$G$2:$G$${n},"${fn.replace(/"/g, '""')}"`;
     const used = order.filter((c) => fsAll.some((f) => f.cat === c));
     if (fsAll.some((f) => !f.cat)) used.push("미분류");
-    const sum = [[`${store}${fn ? " " + fn : ""} 카테고리별 곤돌라 면수`], ["기준: 높이 2100mm 이상 = 벽면, 그 외·GE 엔드 = 중앙, 특화집기는 매핑표 면수 · 매핑표에 없는 특화집기 제외 · 상세 시트에서 자동 집계"], [], ["카테고리", "벽면", "중앙", "특화집기", "합계", "비중"]];
+    const sum = [[`${store}${fn ? " " + fn : ""} 카테고리별 곤돌라 면수`], ["기준: 높이 2100mm 이상 = 벽면, 그 외·GE 엔드 = 중앙, 특화집기는 매핑표 면수 · 매핑표에 없는 특화집기 제외 · 상세 시트에서 자동 집계" + (fn ? " · 비중은 매장 전체(모든 층) 면수 대비" : "")], [], ["카테고리", "벽면", "중앙", "특화집기", "합계", fn ? "비중(전체 대비)" : "비중"]];
     const ws1 = XL.utils.aoa_to_sheet(sum);
     used.forEach((c, i) => {
       const r = 5 + i, fs = fsAll.filter((f) => (f.cat || "미분류") === c);
@@ -579,7 +579,8 @@ $("dl").onclick = async () => {
       ws1["C" + r] = { t: "n", v: b, f: `COUNTIFS(상세!$A$2:$A$${n},$A${r},상세!$D$2:$D$${n},"중앙"${crit})` };
       ws1["D" + r] = { t: "n", v: d, f: `COUNTIFS(상세!$A$2:$A$${n},$A${r},상세!$D$2:$D$${n},"특화집기"${crit})` };
       ws1["E" + r] = { t: "n", v: a + b + d, f: `B${r}+C${r}+D${r}` };
-      ws1["F" + r] = { t: "n", v: fsAll.length ? (a + b + d) / fsAll.length : 0, f: `IF($E$${5 + used.length}=0,0,E${r}/$E$${5 + used.length})` };
+      // share of the whole store (all floors = 100%), so floor sheets add up to the store total
+      ws1["F" + r] = { t: "n", v: faces.length ? (a + b + d) / faces.length : 0, f: fl === null ? `IF($E$${5 + used.length}=0,0,E${r}/$E$${5 + used.length})` : `IF(COUNTA(상세!$A$2:$A$${n})=0,0,E${r}/COUNTA(상세!$A$2:$A$${n}))` };
     });
     const t = 5 + used.length;
     const tw = fsAll.filter((f) => kind(f) === "벽면").length, ts = fsAll.filter((f) => f.special).length;
@@ -588,7 +589,7 @@ $("dl").onclick = async () => {
     ws1["C" + t] = { t: "n", v: fsAll.length - tw - ts, f: `SUM(C5:C${t - 1})` };
     ws1["D" + t] = { t: "n", v: ts, f: `SUM(D5:D${t - 1})` };
     ws1["E" + t] = { t: "n", v: fsAll.length, f: `SUM(E5:E${t - 1})` };
-    ws1["F" + t] = { t: "n", v: fsAll.length ? 1 : 0, f: `SUM(F5:F${t - 1})` };
+    ws1["F" + t] = { t: "n", v: faces.length ? fsAll.length / faces.length : 0, f: `SUM(F5:F${t - 1})` };
     let last = t;
     // all-floors sheet: a floor-by-floor table under the category table
     if (fl === null && multi) {
