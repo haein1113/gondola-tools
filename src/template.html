@@ -279,6 +279,24 @@ function classify() {
     fc.fromAuto = fc.auto; fc.auto = c; fc.smoothed = true; fc.mixed = false; fc.check = false;
     if (overrides[i] === undefined) fc.cat = c;
   }
+  // cosmetics words (바디, 핸드, 스킨케어 …) far from the cosmetics zone → 확인 필요
+  {
+    const COS = "화장품/미용";
+    const mid = (fc) => { const sd = fc.f.f.sides.find((x) => x.side === fc.f.side); return { x: sd.A.x + sd.ux * sd.w / 2, y: sd.A.y + sd.uy * sd.w / 2 }; };
+    const cos = faces.filter((fc) => fc.cat === COS);
+    const P = cos.map(mid), par = cos.map((_, k) => k);
+    const root = (k) => (par[k] === k ? k : (par[k] = root(par[k])));
+    for (let a = 0; a < cos.length; a++) for (let b = a + 1; b < cos.length; b++)
+      if (cos[a].floor === cos[b].floor && Math.hypot(P[a].x - P[b].x, P[a].y - P[b].y) < 3000) par[root(a)] = root(b);
+    const size = {}; cos.forEach((_, k) => { const r = root(k); size[r] = (size[r] || 0) + 1; });
+    const big = (k) => size[root(k)] >= 8; // the cosmetics zone: a group of 8+ faces close together
+    cos.forEach((fc, k) => {
+      if (big(k) || !G.hasCosmeticWord(fc.label) || overrides[fc.i] !== undefined || exact(fc.label)) return;
+      let d = Infinity, any = false;
+      cos.forEach((o, j) => { if (j === k || o.floor !== fc.floor || !big(j)) return; any = true; d = Math.min(d, Math.hypot(P[j].x - P[k].x, P[j].y - P[k].y)); });
+      if (any && d > 5000) { fc.check = true; fc.far = true; }
+    });
+  }
   // special fixtures: counted in their own column, one entry per face
   const base = faces.length;
   (result.countedSpecials || []).forEach((sp, k) => {
@@ -463,7 +481,7 @@ $("focusClear2").onclick = () => setFocus(null);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && focusCat !== null) setFocus(null); });
 
 const catSelect = (fc) => `<select data-i="${fc.i}" aria-label="카테고리">${(fc.cat ? [] : ['<option value="">미분류</option>']).concat(cats().map((c) => `<option${c === fc.cat ? " selected" : ""}>${esc(c)}</option>`)).join("")}</select>`;
-const why = (fc) => fc.special ? "특화집기" : fc.smoothed ? "주변 맞춤" : fc.mixed ? "여러 품목" : fc.src === "도면" ? (fc.auto ? "도면" : "매핑 없음") : fc.src;
+const why = (fc) => fc.special ? "특화집기" : fc.far ? "화장품 구역 밖" : fc.smoothed ? "주변 맞춤" : fc.mixed ? "여러 품목" : fc.src === "도면" ? (fc.auto ? "도면" : "매핑 없음") : fc.src;
 
 function renderChk() {
   const faces = V();
