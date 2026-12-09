@@ -4,9 +4,10 @@
   const DEF = {
     grid: 50,
     wallH: 26, centerH: 15, highH: 17,
-    aisle: 1100,        // between center runs (min 1000)
-    perim: 1100,        // wall (gondola front) to island (min 1080)
-    cross: 1200,        // cross aisle between runs in one row (min 1000)
+    aisle: 1050, aisleMax: 1200,   // between center runs: packed at the low end, spread up to the high end
+    perim: 1100, perimMax: 1300,   // wall (gondola front) to island
+    cross: 1200, crossMax: 1500,   // cross aisle between runs in one row
+    spread: true,       // spread rows and stretch run ends so no aisle is left wider than its range
     main: 2000,         // 주동선 width; 0 = none
     maxGap: 1600,       // no aisle wider than this
     mainH: 14,          // height of runs lining the 주동선
@@ -351,6 +352,8 @@
     // every aisle width stays between 1000 and the maximum gap (default 1600)
     const MAXG = Math.max(1000, opt.maxGap || 1600), clampG = (v) => Math.min(MAXG, Math.max(1000, v));
     opt.aisle = clampG(opt.aisle); opt.cross = clampG(opt.cross); opt.perim = clampG(opt.perim);
+    // each aisle is a range: the low end packs the floor, the high end is how far it may open up
+    opt.aisleMax = Math.max(opt.aisle, clampG(opt.aisleMax || opt.aisle)); opt.perimMax = Math.max(opt.perim, clampG(opt.perimMax || opt.perim)); opt.crossMax = Math.max(opt.cross, clampG(opt.crossMax || opt.cross));
     if (opt.main) opt.main = Math.min(3000, Math.max(1500, opt.main)); // 주동선 1500~3000
     const GE_W = opt.geSize === 7 ? 725 : 925, GE_N = opt.geSize === 7 ? 7 : 9;
     let g = opt.grid;
@@ -748,14 +751,36 @@
       // far end: the end of the last stretch along the axis where a whole run width is free and long enough
       // a column standing on the 주동선 line doesn't end the band: its columns slide past it
       const colAt = (q) => { const i = G.ix(q.x), j = G.iy(q.y); return i >= 0 && j >= 0 && i < G.W && j < G.H && colM[j * G.W + i] === 1; };
-      const allA = (t) => { for (let o = -CEN_D / 2 + 25; o <= CEN_D / 2 - 25; o += 100) { const q = alongX ? { x: t, y: c + o } : { x: c + o, y: t }; if (!Aat(q) && !colAt(q)) return false; } return true; };
-      let farA = null, t = e0, seenS = false, segStart = null;
-      for (let n = 0; n < 4000; n++, t += dir * g) {
-        const q = ptAt(t);
-        if (!inS(q.x, q.y)) { if (seenS && n > 40) { if (opt.debug) console.log("band stop", q, n); break; } }
-        else seenS = true;
-        if (allA(t)) { if (segStart == null) segStart = t; if (Math.abs(t - segStart) >= headLen) farA = t; }
-        else segStart = null;
+      // the band's far end is read on several lines across it, not only on the 주동선 axis: a small obstacle
+      // on the axis (a pillar, a fixture) must not pull the whole band away from the back wall
+      const farOf = (cc) => {
+        const allA = (t) => { for (let o = -CEN_D / 2 + 25; o <= CEN_D / 2 - 25; o += 100) { const q = alongX ? { x: t, y: cc + o } : { x: cc + o, y: t }; if (!Aat(q) && !colAt(q)) return false; } return true; };
+        let far = null, t = e0, seenS = false, segStart = null;
+        for (let n = 0; n < 4000; n++, t += dir * g) {
+          const q = alongX ? { x: t, y: cc } : { x: cc, y: t };
+          if (!inS(q.x, q.y)) { if (seenS && n > 40) break; }
+          else seenS = true;
+          if (allA(t)) { if (segStart == null) segStart = t; if (Math.abs(t - segStart) >= headLen) far = t; }
+          else segStart = null;
+        }
+        return far;
+      };
+      let farA = farOf(c);
+      {
+        // the band's far end follows most of the band, not just the axis: when the lines beside the axis mostly
+        // reach farther toward the back wall (by up to 6 m), the band moves back with them
+        const pc = CEN_D + opt.aisle;
+        if (farA != null && Math.abs(farA - e0) > headLen + 6000) {
+          const vals = [];
+          for (let k = -8; k <= 8; k++) { if (!k) continue; const f = farOf(c + k * pc); if (f != null && dir * (f - farA) > -500) vals.push(f); }
+          const farther = vals.filter((f) => dir * (f - farA) > 2 * g && dir * (f - farA) <= 6000);
+          if (farther.length >= 3 && farther.length * 2 > vals.length + 1) {
+            farther.sort((p, q) => dir * (p - q));
+            const med = farther[Math.floor(farther.length / 2)];
+            if (opt.debug) console.log("band far end: axis", farA, "-> most lines", med, farther.length, "/", vals.length + 1);
+            farA = med;
+          }
+        }
       }
       let headStart = null;
       if (opt.debug) console.log("farA", farA, e0, headLen);
@@ -836,21 +861,41 @@
       }
       if (spine.head) {
         const hd = spine.head, aLo = Math.min(hd.start, hd.end), aHi = Math.max(hd.start, hd.end);
-        const fits = (x) => {
-          for (let tt = x - CEN_D / 2 + g / 2; tt < x + CEN_D / 2; tt += g) for (let al = aLo + g / 2; al < aHi; al += g) {
+        const fitsR = (x, lo2, hi2) => {
+          for (let tt = x - CEN_D / 2 + g / 2; tt < x + CEN_D / 2; tt += g) for (let al = lo2 + g / 2; al < hi2; al += g) {
             const q = alongX ? { x: al, y: tt } : { x: tt, y: al };
             const i = G.ix(q.x), j = G.iy(q.y); if (i < 0 || j < 0 || i >= G.W || j >= G.H || !A0[j * G.W + i]) return false;
           }
           return true;
         };
+        // a column under a wall bump keeps the band's front line and gets fewer modules (at least 3)
+        // each band column keeps the band's front line and runs back toward the wall as far as it fits
+        // (up to 한 줄 최대 칸수 + 1), so no band column stops short of the back wall; under a wall bump it gets
+        // fewer modules (at least 3)
+        const capB = opt.maxUnits + 1;
+        const fitN = (x) => {
+          const maxLen = GE_D + capB * 900 + POST;
+          let ok = 0;
+          for (let len = GE_D + 3 * 600 + POST; len <= maxLen; len += g) {
+            const near = hd.start, far = near + hd.dir * len;
+            if (fitsR(x, Math.min(near, far), Math.max(near, far))) ok = len; else break;
+          }
+          if (!ok) return null;
+          const mods = fillCenter(ok - GE_D, capB);
+          return mods && mods.length >= 3 ? mods : null;
+        };
         // columns at the run pitch from the head run outward; where a column or wall bump is in the way,
         // slide the next column along until it fits
-        hd.cols = [c];
+        hd.colN = {};
+        const n0 = fitN(c);
+        hd.cols = n0 ? [c] : [];
+        if (n0) hd.colN[c] = n0;
         const pitchC = CEN_D + opt.aisle;
         for (const sgn of [1, -1]) {
           let last = c, x = c + sgn * pitchC, misses = 0;
           while (misses < 200) {
-            if (fits(x)) { hd.cols.push(x); last = x; x += sgn * pitchC; misses = 0; }
+            const n = fitN(x);
+            if (n) { hd.cols.push(x); hd.colN[x] = n; last = x; x += sgn * pitchC; misses = 0; }
             else { x += sgn * 100; misses++; }
           }
         }
@@ -1062,7 +1107,146 @@
     if (spine && spine.head) {
       const hd = spine.head, lo = Math.min(hd.start, hd.end);
       if (!bestC) bestC = { sc: 0, rs: [] };
-      for (const x of hd.cols || []) bestC.rs.push({ hz: spine.alongX, v: x - CEN_D / 2, st: lo, mods: Array(hd.n).fill(900), geS: hd.dir > 0, geE: hd.dir < 0, useGE: true, runLen: hd.len, band: true });
+      for (const x of hd.cols || []) {
+        const mods = (hd.colN && hd.colN[x]) || Array(hd.n).fill(900), len = GE_D + mods.reduce((a, b) => a + b, 0) + POST;
+        const st = hd.dir > 0 ? hd.start : hd.start - len;
+        bestC.rs.push({ hz: spine.alongX, v: x - CEN_D / 2, st, mods, geS: hd.dir > 0, geE: hd.dir < 0, useGE: true, runLen: len, band: true });
+      }
+    }
+
+    // ---- spread: aisles are ranges. Packing used the low end; now rows slide toward walls that are too far
+    // away (opening the aisles between rows up to their high end), and run ends facing a wall stretch toward it,
+    // so no wall-to-island gap is left much wider than its range ----
+    if (bestC && opt.spread !== false && bestC.rs.length) {
+      const prC = opt.perim / g;
+      const SP = new Uint8Array(G.N); for (let i = 0; i < G.N; i++) SP[i] = !A[i] && !B[i] && !colM[i] && dB[i] >= prC - 0.01 ? 1 : 0;
+      const rs = bestC.rs;
+      const rectOf = (r2) => { const u0 = r2.st, u1 = r2.st + r2.runLen, v0 = r2.v, v1 = r2.v + CEN_D; return r2.hz ? [u0, v0, u1, v1] : [v0, u0, v1, u1]; };
+      // the straight clearances are checked by the casts below; diagonally (round a wall corner) a run may
+      // come as close as 1000
+      const A2 = new Uint8Array(G.N); const pr2 = Math.max(1000 / g, prC - 3);
+      for (let i = 0; i < G.N; i++) A2[i] = A[i] || (!SP[i] && !B[i] && !colM[i] && dB[i] >= pr2) ? 1 : 0;
+      const fitsA = (r2) => {
+        const [x0, y0, x1, y1] = rectOf(r2);
+        for (let y = y0 + g / 2; y < y1; y += g) for (let x = x0 + g / 2; x < x1; x += g) { const i = G.ix(x), j = G.iy(y); if (i < 0 || j < 0 || i >= G.W || j >= G.H || !A2[j * G.W + i]) return false; }
+        return true;
+      };
+      const overlapsRun = (r2, self) => { const a = rectOf(r2); for (const o of rs) { if (o === r2 || self.includes(o)) continue; const b = rectOf(o); if (a[0] < b[2] - 1 && b[0] < a[2] - 1 && a[1] < b[3] - 1 && b[1] < a[3] - 1) return true; } return false; };
+      // free distance from a point on a run's edge, along world direction (dx,dy): to a wall/fixture, the 주동선
+      // (or a column / band), another run, or open floor beyond 8 m
+      const cast = (x, y, dx, dy, self) => {
+        let best = { d: 8000, t: "open" };
+        for (const o of rs) {
+          if (self.includes(o)) continue;
+          const [x0, y0, x1, y1] = rectOf(o);
+          if (dx) { if (y > y0 && y < y1) { const d = dx > 0 ? x0 - x : x - x1; if (d >= -1 && d < best.d) best = { d: Math.max(0, d), t: "run" }; } }
+          else { if (x > x0 && x < x1) { const d = dy > 0 ? y0 - y : y - y1; if (d >= -1 && d < best.d) best = { d: Math.max(0, d), t: "run" }; } }
+        }
+        for (let s2 = g / 2; s2 < best.d; s2 += g / 2) {
+          const i = G.ix(x + dx * s2), j = G.iy(y + dy * s2);
+          if (i < 0 || j < 0 || i >= G.W || j >= G.H) return { d: s2, t: "open" };
+          const k = j * G.W + i;
+          if (B[k]) return { d: s2, t: "wall" };
+          if (SP[k]) return { d: s2, t: "spine" };
+        }
+        return best;
+      };
+      // a run that just misses at one end (a wall corner) may swap a module for a shorter one, keeping its
+      // module count (and faces)
+      const trimFit = (r2) => {
+        const n0 = r2.mods.length, ge = (r2.geS ? GE_D : 0) + (r2.geE ? GE_D : 0), st0 = r2.st, len0 = r2.runLen, mods0 = r2.mods;
+        // first keep the module count; failing that, give up one module (a run of 3 or more) so the row can move
+        for (const keep of [n0, n0 - 1]) for (let cut = 50; cut <= (keep === n0 ? 600 : 1200); cut += 50) for (const side of [1, -1]) {
+          if (keep < 3 && keep < n0) continue;
+          const mods = fillCenter(len0 - cut - ge - POST, keep);
+          if (!mods || mods.length < keep) continue;
+          const len = mods.reduce((a, b) => a + b, 0) + POST + ge;
+          r2.mods = mods; r2.runLen = len; r2.st = side > 0 ? st0 : st0 + len0 - len;
+          if (fitsA(r2)) return true;
+        }
+        r2.st = st0; r2.runLen = len0; r2.mods = mods0; return false;
+      };
+      // ---- across: rows (runs sharing a line) slide as one ----
+      const groups = new Map();
+      // rows are tied to the column bay only between free-standing column lines; columns built into a wall
+      // (pilasters) don't hold the rows next to that wall, which may then spread toward it
+      const freeCol = (c) => { const r = Math.max(c.x1 - c.x0, c.y1 - c.y0) / 2 + 700; return [[r, 0], [-r, 0], [0, r], [0, -r]].every(([dx, dy]) => { const i = G.ix(c.cx + dx), j = G.iy(c.cy + dy); return i >= 0 && j >= 0 && i < G.W && j < G.H && S[j * G.W + i] && !B[j * G.W + i]; }); };
+      const gridSpan = (hz) => {
+        const cg = hz ? colGrid.y : colGrid.x; if (!RG[hz] || !cg.lines.length) return null;
+        const key = hz ? "cy" : "cx";
+        const vs = cg.lines.filter((l) => colGrid.cols.some((c) => Math.abs(c[key] - l.v) < 500 && freeCol(c))).map((l) => l.v);
+        if (!vs.length) return [Infinity, -Infinity];
+        return [Math.min(...vs) - CEN_D, Math.max(...vs) + CEN_D];
+      };
+      const GS = { true: gridSpan(true), false: gridSpan(false) };
+      for (const r2 of rs) { const gs = GS[r2.hz]; if (gs && r2.v + CEN_D > gs[0] && r2.v < gs[1])  continue; /* rows set by the column bay stay */ const k = (r2.hz ? "h" : "v") + Math.round(r2.v); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r2); }
+      const lim = { wall: [opt.perim, opt.perimMax], run: [opt.aisle, opt.aisleMax], open: [0, Infinity], spine: [0, 0] };
+      const sideGap = (grp, sg) => {
+        let best = null;
+        for (const r2 of grp) {
+          const ve = sg < 0 ? r2.v : r2.v + CEN_D;
+          for (let u = r2.st + 150; u <= r2.st + r2.runLen - 150; u += 300) {
+            const q = r2.hz ? cast(u, ve, 0, sg, grp) : cast(ve, u, sg, 0, grp);
+            if (!best || q.d < best.d) best = q;
+          }
+        }
+        return best || { d: 8000, t: "open" };
+      };
+      const G2 = [...groups.values()];
+      for (let pass = 0; pass < 300; pass++) {
+        let moved = 0;
+        for (const grp of G2) {
+          const lo = sideGap(grp, -1), hi = sideGap(grp, 1);
+          if ((lo.t === "spine" && lo.d < 2 * g) || (hi.t === "spine" && hi.d < 2 * g)) continue; // rows lining the 주동선 stay
+          const ex = (q) => (q.t === "open" || q.t === "spine" ? -Infinity : q.d - lim[q.t][1]);
+          const eLo = ex(lo), eHi = ex(hi);
+          // balance the two sides' excess over their range (a negative excess is room left in the range):
+          // a far wall pulls the row toward it, and the opened aisle behind passes the pull on to the next row
+          let d = 0; // + moves toward hi
+          const capHi = hi.t === "run" || hi.t === "wall" ? lim[hi.t][1] - hi.d : Infinity, capLo = lo.t === "run" || lo.t === "wall" ? lim[lo.t][1] - lo.d : Infinity;
+          if (eHi > eLo + 10 && eHi > -Infinity) d = eLo === -Infinity ? (eHi > 0 ? Math.min(eHi, hi.d - lim[hi.t][0]) : 0) : Math.min((eHi - eLo) / 2, hi.d - lim[hi.t][0], Math.max(0, capLo));
+          else if (eLo > eHi + 10 && eLo > -Infinity) d = eHi === -Infinity ? (eLo > 0 ? -Math.min(eLo, lo.d - lim[lo.t][0]) : 0) : -Math.min((eLo - eHi) / 2, lo.d - lim[lo.t][0], Math.max(0, capHi));
+          if (Math.abs(d) < 5) continue;
+          d = Math.round(d / 5) * 5;
+          for (let tries = 0; tries < 6 && Math.abs(d) >= 5; tries++, d = Math.round(d / 10) * 5) {
+            grp.forEach((r2) => (r2.v += d));
+            const saved = grp.map((r2) => ({ st: r2.st, runLen: r2.runLen, mods: r2.mods }));
+            if (grp.every((r2) => (fitsA(r2) || trimFit(r2)) && !overlapsRun(r2, grp))) { moved += Math.abs(d); break; }
+            grp.forEach((r2, k) => { r2.v -= d; Object.assign(r2, saved[k]); });
+          }
+        }
+        if (moved < 1) { if (opt.debug) console.log("spread passes", pass); break; }
+      }
+      if (opt.debug) for (const grp of G2) { const lo = sideGap(grp, -1), hi = sideGap(grp, 1); console.log("grp2", grp[0].hz ? "h" : "v", Math.round(grp[0].v), grp.length, "lo", lo.t, Math.round(lo.d), "hi", hi.t, Math.round(hi.d)); }
+      // ---- along: a run end facing a wall too far away grows toward it (more modules), then slides by
+      // widening the cross aisle behind it (up to its high end) ----
+      const capU = opt.maxUnits + 1;
+      for (const r2 of rs) {
+        if (r2.band) continue;
+        for (const sg of [1, -1]) {
+          const end = () => (sg > 0 ? r2.st + r2.runLen : r2.st);
+          const castEnd = (sgn, pos) => { let best = null; for (let v = r2.v + 100; v <= r2.v + CEN_D - 100; v += (CEN_D - 200) / 2) { const q = r2.hz ? cast(pos, v, sgn, 0, [r2]) : cast(v, pos, 0, sgn, [r2]); if (!best || q.d < best.d) best = q; } return best; };
+          const q = castEnd(sg, end());
+          if (q.t !== "wall" || q.d <= opt.perimMax) continue;
+          const save = { st: r2.st, runLen: r2.runLen, mods: r2.mods };
+          const geLenR = (r2.geS ? GE_D : 0) + (r2.geE ? GE_D : 0);
+          const avail = r2.runLen + q.d - opt.perim;
+          const mods = fillCenter(avail - geLenR - POST, capU);
+          if (mods && mods.reduce((a, b) => a + b, 0) > r2.mods.reduce((a, b) => a + b, 0)) {
+            const len = mods.reduce((a, b) => a + b, 0) + POST + geLenR;
+            r2.mods = mods; if (sg < 0) r2.st = r2.st + r2.runLen - len; r2.runLen = len;
+            if (!fitsA(r2) || overlapsRun(r2, [r2])) Object.assign(r2, save);
+          }
+          // still too far: slide toward the wall if the aisle behind it may open up
+          const q2 = castEnd(sg, end());
+          if (q2.t === "wall" && q2.d > opt.perimMax) {
+            const back = castEnd(-sg, sg > 0 ? r2.st : r2.st + r2.runLen);
+            const room = back.t === "run" ? opt.crossMax - back.d : back.t === "open" ? Infinity : 0;
+            let s2 = Math.min(q2.d - opt.perim, room); s2 = Math.floor(s2 / 5) * 5;
+            if (s2 >= 5) { const st0 = r2.st; r2.st += sg * s2; if (!fitsA(r2) || overlapsRun(r2, [r2])) r2.st = st0; }
+          }
+        }
+      }
     }
     if (bestC) {
       // runs close to wall gondolas (and not on the 주동선) are the high ones

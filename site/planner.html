@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>곤돌라 자동 배치</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
 /* VOICE: 실무 도구. 차분하고 정확하게, 도면이 주인공.
    IDEA: 면수 집계 도구와 같은 CAD 출력지. 빈 평면 위에 자동으로 집기가 깔리고 표제란에 면수가 붙는다.
    COLOUR and TYPE: 알루미늄 #e9eaec 바탕, 흰 도면지, 먹색 잉크, 주황 #ff4f00 포인터. IBM Plex Sans KR. */
 :root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--paper:light-dark(#ffffff,#1d1f22);--ink:light-dark(#16181d,#eceef1);--mute:light-dark(#5d626b,#9aa0a8);--line:light-dark(#cfd2d6,#33363b);--grid:light-dark(#eef0f2,#24272b);--acc:#ff4f00;--floor:light-dark(#f4f6f8,#23262a);--wallc:light-dark(#2f3237,#c9ccd1);--door:light-dark(#1f9d55,#4fd18b);--win:light-dark(#1b8fc4,#5cc4f0);--gw:light-dark(#3d5a80,#8fb3e0);--gc:light-dark(#6f9cc4,#4d7fa3);--ge:light-dark(#e0b354,#b8913a);--co:light-dark(#e63946,#ff6b75);--gm:light-dark(#5e8f6e,#7fbf93);--gl:light-dark(#cfe3ef,#2f5670)}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;overflow-x:clip}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip}
 .band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
 .wrap{max-width:1240px;margin:0 auto}
 h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 6px;font-weight:700;text-wrap:balance}
@@ -24,6 +24,7 @@ p{margin:0}
 .drop.over{border-color:var(--acc)}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 label.f{display:grid;gap:4px;font-size:13px;color:var(--mute);flex:1 1 140px}
+.rng{display:flex;align-items:center;gap:4px}.rng input{min-width:0;flex:1 1 0}.rng i{font-style:normal;color:var(--mute)}
 input[type=text],input[type=number],select{font:inherit;font-size:16px;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:8px 10px;min-height:44px;width:100%}
 input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 button{font:inherit;font-weight:500;min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--ink);background:var(--paper);color:var(--ink);cursor:pointer}
@@ -131,9 +132,9 @@ ul.rules{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
         <label class="f">주동선 개수<select id="oMains"><option value="auto" selected>자동 (500평↑ 2개, 900평↑ 3개)</option><option value="1">1개</option><option value="2">2개</option><option value="3">3개</option><option value="4">4개</option></select></label>
         <label class="f">추가 주동선 방향<select id="oMainsDir"><option value="par" selected>첫 주동선과 나란히</option><option value="cross">첫 주동선과 교차</option></select></label>
         <label class="f">주동선 방향<select id="oMainAxis"><option value="auto">입구 기준 자동</option><option value="y">세로</option><option value="x">가로</option></select></label>
-        <label class="f">곤돌라 사이 (1000~최대)<input type="number" id="oAisle" value="1100" min="1000" max="1600" step="10"></label>
-        <label class="f">벽면~아일랜드 (1000~최대)<input type="number" id="oPerim" value="1100" min="1000" max="1600" step="10"></label>
-        <label class="f">줄 끊는 통로 (1000~최대)<input type="number" id="oCross" value="1200" min="1000" max="1600" step="10"></label>
+        <label class="f">곤돌라 사이 (최소~최대)<span class="rng"><input type="number" id="oAisle" value="1050" min="1000" max="1600" step="50"><i>~</i><input type="number" id="oAisleMax" value="1200" min="1000" max="1600" step="50"></span></label>
+        <label class="f">벽면~아일랜드 (최소~최대)<span class="rng"><input type="number" id="oPerim" value="1100" min="1000" max="1600" step="50"><i>~</i><input type="number" id="oPerimMax" value="1300" min="1000" max="1600" step="50"></span></label>
+        <label class="f">줄 끊는 통로 (최소~최대)<span class="rng"><input type="number" id="oCross" value="1200" min="1000" max="1600" step="50"><i>~</i><input type="number" id="oCrossMax" value="1500" min="1000" max="1600" step="50"></span></label>
         <label class="f">한 줄 최대 칸수<input type="number" id="oMax" value="8" min="2" max="15" step="1"></label>
         <label class="f">중앙 방향<select id="oOrient"><option value="mix" selected>구역별로 섞기 (면수 많은 쪽)</option><option value="auto">한 방향 (면수 많은 쪽)</option><option value="h">가로만</option><option value="v">세로만</option></select></label>
         <label class="f">셀프계산대 대수<select id="oKiosk"><option value="auto" selected>매장 크기 기준 (300평대 4·500평대 6·800평대 8)</option><option value="0">0대</option><option value="2">2대</option><option value="4">4대</option><option value="6">6대</option><option value="8">8대</option><option value="10">10대</option><option value="12">12대</option></select></label>
@@ -154,10 +155,10 @@ ul.rules{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
         <li>주동선에 닿는 중앙 줄은 주동선 쪽 끝에 반드시 GE 엔드를 달고, 곤돌라를 3칸 이상 넣어요. 3칸이 안 들어가는 자리는 비워요.</li>
         <li>주동선 바로 옆 줄은 짧게, 벽 쪽으로 갈수록 길게 놓아요. 주동선에서 벽면집기까지 한 줄(최대 칸수)로 들어가면 한 줄로 잇고, 이 줄은 벽면집기 옆이라 높은 집기(1700)예요.</li>
         <li>기둥이 일정 간격(예: 9000)으로 서 있으면 줄 간격을 기둥 간격에 맞춰요(9000이면 4줄, 통로 약 1360). 몇 줄마다 한 줄은 기둥 선을 지나가고, 그 줄은 기둥에서 끊어요. 주동선도 기둥 선 바로 옆에 붙여요. '기둥 줄에 맞추기'를 끄면 예전처럼 곤돌라 사이 간격대로 놓아요.</li>
-        <li>주동선이 끝나는 안쪽 띠는 그 줄 전체를 주동선 방향으로 같은 길이(최대 칸수 - 1, 기본 7칸)로 세우고, GE 엔드가 모두 입구 쪽(주동선 쪽)을 보게 해요. 띠 앞에는 주동선 폭만큼 통로를 두고, 추가 주동선도 띠 앞에서 끝나요. 기둥 같은 걸림돌이 있으면 그 자리만 비키고, 곤돌라 사이 간격은 그대로 지켜요.</li>
+        <li>주동선이 끝나는 안쪽 띠는 그 줄 전체를 주동선 방향으로 같은 길이(최대 칸수 - 1, 기본 7칸)로 세우고, GE 엔드가 모두 입구 쪽(주동선 쪽)을 보게 해요. 띠 앞에는 주동선 폭만큼 통로를 두고, 추가 주동선도 띠 앞에서 끝나요. 기둥 같은 걸림돌이 있으면 그 자리만 비키고, 곤돌라 사이 간격은 그대로 지켜요. 주동선 끝에 작은 걸림돌이 있어도 띠는 옆 줄 기준으로 뒷벽까지 붙여요.</li>
         <li>입구에서 매장 안쪽으로 주동선(기본 2000)을 곧게 비우고, 주동선에 붙은 줄은 1400 집기로 넣어요. 위치가 다르면 '주동선 위치 지정'으로 클릭해서 옮겨요.</li>
         <li>500평 이상은 주동선 2개, 900평 이상은 3개를 자동으로 넣어요('주동선 개수'에서 1~4개로 바꿀 수 있어요). 추가 주동선은 첫 주동선과 나란히 매장 폭을 고르게 나누거나, 교차로 넣을 수 있어요. 나란한 주동선은 두 줄 + 줄 끊는 통로만큼(기둥이 있으면 기둥 두 칸) 떨어뜨려요. 주동선 사이는 같은 길이 줄 2개(가운데 줄 끊는 통로)로 채우고, 양쪽 끝에 모두 GE를 달아요. 위치는 '주동선 위치 지정'에서 차례로 클릭해 옮겨요.</li>
-        <li>통로 폭(곤돌라 사이·벽면~아일랜드·줄 끊는 통로)은 전부 1000 이상, 최대 간격(기본 1600) 이하로 맞춰요. 주동선은 1500~3000이에요.</li>
+        <li>통로 폭(곤돌라 사이·벽면~아일랜드·줄 끊는 통로)은 범위로 정해요(기본 1050~1200 · 1100~1300 · 1200~1500, 전부 1000 이상, 최대 간격 이하). 범위만 정하면 그 안의 값은 자동으로 계산해요. 먼저 최소값으로 촘촘히 놓은 뒤, 남는 폭을 줄 사이 통로와 벽 쪽 간격에 고르게 나눠(예: 1115, 1140) 벽면집기와 중앙 곤돌라 사이가 크게 비지 않게 하고, 벽을 향한 줄 끝은 칸을 늘리거나 줄 끊는 통로를 넓혀 벽에 붙여요. 주동선은 1500~3000이에요.</li>
         <li>벽과 중앙 곤돌라 사이는 최소 1000을 띄우고, 벽 쪽으로 향한 아일랜드 끝에는 GE 엔드를 달지 않아요. 벽면 곤돌라가 있는 벽이든, 문 옆이나 유리벽처럼 벽면 곤돌라가 없는 벽이든 똑같아요.</li>
         <li>유리벽(WID·유리·창호 레이어, 문 블록 안의 유리선 포함)도 벽으로 보고 벽면 곤돌라를 붙여요. 자동문 블록이 있으면 그 자리를 입구로 잡아요. 중앙선은 벽으로 보지 않아요.</li>
         <li>입구 앞 2.5m와 다른 문이 열리는 자리는 비워둬요. 문 옆 벽은 문 바로 앞까지 써요.</li>
@@ -177,18 +178,18 @@ ul.rules{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
   </section>
 </div></main>
 
-<script>!function(e,a){"object"==typeof exports&&"object"==typeof module?module.exports=a():"function"==typeof define&&define.amd?define([],a):"object"==typeof exports?exports.DxfParser=a():e.DxfParser=a()}("undefined"!=typeof self?self:this,(function(){return(()=>{var e={43:function(e,a,t){var r,n;!function(s,o){"use strict";void 0===(n="function"==typeof(r=function(){var e=function(){},a="undefined",t=typeof window!==a&&typeof window.navigator!==a&&/Trident\/|MSIE /.test(window.navigator.userAgent),r=["trace","debug","info","warn","error"];function n(e,a){var t=e[a];if("function"==typeof t.bind)return t.bind(e);try{return Function.prototype.bind.call(t,e)}catch(a){return function(){return Function.prototype.apply.apply(t,[e,arguments])}}}function s(){console.log&&(console.log.apply?console.log.apply(console,arguments):Function.prototype.apply.apply(console.log,[console,arguments])),console.trace&&console.trace()}function o(r){return"debug"===r&&(r="log"),typeof console!==a&&("trace"===r&&t?s:void 0!==console[r]?n(console,r):void 0!==console.log?n(console,"log"):e)}function c(a,t){for(var n=0;n<r.length;n++){var s=r[n];this[s]=n<a?e:this.methodFactory(s,a,t)}this.log=this.debug}function l(e,t,r){return function(){typeof console!==a&&(c.call(this,t,r),this[e].apply(this,arguments))}}function i(e,a,t){return o(e)||l.apply(this,arguments)}function u(e,t,n){var s,o=this,l="loglevel";function u(){var e;if(typeof window!==a&&l){try{e=window.localStorage[l]}catch(e){}if(typeof e===a)try{var t=window.document.cookie,r=t.indexOf(encodeURIComponent(l)+"=");-1!==r&&(e=/^([^;]+)/.exec(t.slice(r))[1])}catch(e){}return void 0===o.levels[e]&&(e=void 0),e}}"string"==typeof e?l+=":"+e:"symbol"==typeof e&&(l=void 0),o.name=e,o.levels={TRACE:0,DEBUG:1,INFO:2,WARN:3,ERROR:4,SILENT:5},o.methodFactory=n||i,o.getLevel=function(){return s},o.setLevel=function(t,n){if("string"==typeof t&&void 0!==o.levels[t.toUpperCase()]&&(t=o.levels[t.toUpperCase()]),!("number"==typeof t&&t>=0&&t<=o.levels.SILENT))throw"log.setLevel() called with invalid level: "+t;if(s=t,!1!==n&&function(e){var t=(r[e]||"silent").toUpperCase();if(typeof window!==a&&l){try{return void(window.localStorage[l]=t)}catch(e){}try{window.document.cookie=encodeURIComponent(l)+"="+t+";"}catch(e){}}}(t),c.call(o,t,e),typeof console===a&&t<o.levels.SILENT)return"No console available for logging"},o.setDefaultLevel=function(e){u()||o.setLevel(e,!1)},o.enableAll=function(e){o.setLevel(o.levels.TRACE,e)},o.disableAll=function(e){o.setLevel(o.levels.SILENT,e)};var d=u();null==d&&(d=null==t?"WARN":t),o.setLevel(d,!1)}var d=new u,v={};d.getLogger=function(e){if("symbol"!=typeof e&&"string"!=typeof e||""===e)throw new TypeError("You must supply a name when creating a logger.");var a=v[e];return a||(a=v[e]=new u(e,d.getLevel(),d.methodFactory)),a};var b=typeof window!==a?window.log:void 0;return d.noConflict=function(){return typeof window!==a&&window.log===d&&(window.log=b),d},d.getLoggers=function(){return v},d.default=d,d})?r.call(a,t,a,e):r)||(e.exports=n)}()}},a={};function t(r){var n=a[r];if(void 0!==n)return n.exports;var s=a[r]={exports:{}};return e[r].call(s.exports,s,s.exports,t),s.exports}t.n=e=>{var a=e&&e.__esModule?()=>e.default:()=>e;return t.d(a,{a}),a},t.d=(e,a)=>{for(var r in a)t.o(a,r)&&!t.o(e,r)&&Object.defineProperty(e,r,{enumerable:!0,get:a[r]})},t.o=(e,a)=>Object.prototype.hasOwnProperty.call(e,a);var r={};return(()=>{"use strict";t.d(r,{DxfParser:()=>T});class e{constructor(e){this._pointer=0,this._eof=!1,this._data=e}next(){if(!this.hasNext())throw this._eof?new Error("Cannot call 'next' after EOF group has been read"):new Error("Unexpected end of input: EOF group not read before end of file. Ended on code "+this._data[this._pointer]);const e={code:parseInt(this._data[this._pointer])};return this._pointer++,e.value=a(e.code,this._data[this._pointer].trim()),this._pointer++,0===e.code&&"EOF"===e.value&&(this._eof=!0),this.lastReadGroup=e,e}peek(){if(!this.hasNext())throw this._eof?new Error("Cannot call 'next' after EOF group has been read"):new Error("Unexpected end of input: EOF group not read before end of file. Ended on code "+this._data[this._pointer]);const e={code:parseInt(this._data[this._pointer])};return e.value=a(e.code,this._data[this._pointer+1].trim()),e}rewind(e=1){this._pointer=this._pointer-2*e}hasNext(){return!(this._eof||this._pointer>this._data.length-2)}isEOF(){return this._eof}}function a(e,a){return e<=9?a:e>=10&&e<=59?parseFloat(a):e>=60&&e<=99?parseInt(a):e>=100&&e<=109?a:e>=110&&e<=149?parseFloat(a):e>=160&&e<=179?parseInt(a):e>=210&&e<=239?parseFloat(a):e>=270&&e<=289?parseInt(a):e>=290&&e<=299?function(e){if("0"===e)return!1;if("1"===e)return!0;throw TypeError("String '"+e+"' cannot be cast to Boolean type")}(a):e>=300&&e<=369?a:e>=370&&e<=389?parseInt(a):e>=390&&e<=399?a:e>=400&&e<=409?parseInt(a):e>=410&&e<=419?a:e>=420&&e<=429?parseInt(a):e>=430&&e<=439?a:e>=440&&e<=459?parseInt(a):e>=460&&e<=469?parseFloat(a):e>=470&&e<=481||999===e||e>=1e3&&e<=1009?a:e>=1010&&e<=1059?parseFloat(a):e>=1060&&e<=1071?parseInt(a):(console.log("WARNING: Group code does not have a defined type: %j",{code:e,value:a}),a)}const n=[0,16711680,16776960,65280,65535,255,16711935,16777215,8421504,12632256,16711680,16744319,13369344,13395558,10027008,10046540,8323072,8339263,4980736,4990502,16727808,16752511,13382400,13401958,10036736,10051404,8331008,8343359,4985600,4992806,16744192,16760703,13395456,13408614,10046464,10056268,8339200,8347455,4990464,4995366,16760576,16768895,13408512,13415014,10056192,10061132,8347392,8351551,4995328,4997670,16776960,16777087,13421568,13421670,10000384,10000460,8355584,8355647,5000192,5000230,12582656,14679935,10079232,11717734,7510016,8755276,6258432,7307071,3755008,4344870,8388352,12582783,6736896,10079334,5019648,7510092,4161280,6258495,2509824,3755046,4194048,10485631,3394560,8375398,2529280,6264908,2064128,5209919,1264640,3099686,65280,8388479,52224,6736998,38912,5019724,32512,4161343,19456,2509862,65343,8388511,52275,6737023,38950,5019743,32543,4161359,19475,2509871,65407,8388543,52326,6737049,38988,5019762,32575,4161375,19494,2509881,65471,8388575,52377,6737074,39026,5019781,32607,4161391,19513,2509890,65535,8388607,52428,6737100,39064,5019800,32639,4161407,19532,2509900,49151,8380415,39372,6730444,29336,5014936,24447,4157311,14668,2507340,32767,8372223,26316,6724044,19608,5010072,16255,4153215,9804,2505036,16383,8364031,13260,6717388,9880,5005208,8063,4149119,4940,2502476,255,8355839,204,6710988,152,5000344,127,4145023,76,2500172,4129023,10452991,3342540,8349388,2490520,6245528,2031743,5193599,1245260,3089996,8323327,12550143,6684876,10053324,4980888,7490712,4128895,6242175,2490444,3745356,12517631,14647295,10027212,11691724,7471256,8735896,6226047,7290751,3735628,4335180,16711935,16744447,13369548,13395660,9961624,9981080,8323199,8339327,4980812,4990540,16711871,16744415,13369497,13395634,9961586,9981061,8323167,8339311,4980793,4990530,16711807,16744383,13369446,13395609,9961548,9981042,8323135,8339295,4980774,4990521,16711743,16744351,13369395,13395583,9961510,9981023,8323103,8339279,4980755,4990511,3355443,5987163,8684676,11382189,14079702,16777215];function s(e){const a={};e.rewind();let t=e.next(),r=t.code;if(a.x=t.value,r+=10,t=e.next(),t.code!=r)throw new Error("Expected code for point value to be "+r+" but got "+t.code+".");return a.y=t.value,r+=10,t=e.next(),t.code!=r?(e.rewind(),a):(a.z=t.value,a)}function o(e,a,t){switch(a.code){case 0:e.type=a.value;break;case 5:e.handle=a.value;break;case 6:e.lineType=a.value;break;case 8:e.layer=a.value;break;case 48:e.lineTypeScale=a.value;break;case 60:e.visible=0===a.value;break;case 62:e.colorIndex=a.value,e.color=(r=Math.abs(a.value),n[r]);break;case 67:e.inPaperSpace=0!==a.value;break;case 100:break;case 101:for(;0!=a.code;)a=t.next();t.rewind();break;case 330:e.ownerHandle=a.value;break;case 347:e.materialObjectHandle=a.value;break;case 370:e.lineweight=a.value;break;case 420:e.color=a.value;break;case 1e3:e.extendedData=e.extendedData||{},e.extendedData.customStrings=e.extendedData.customStrings||[],e.extendedData.customStrings.push(a.value);break;case 1001:e.extendedData=e.extendedData||{},e.extendedData.applicationName=a.value;break;default:return!1}var r;return!0}class c{constructor(){this.ForEntityName="3DFACE"}parseEntity(e,a){const t={type:a.value,vertices:[]};for(a=e.next();!e.isEOF()&&0!==a.code;){switch(a.code){case 70:t.shape=1==(1&a.value),t.hasContinuousLinetypePattern=128==(128&a.value);break;case 10:t.vertices=l(e,a),a=e.lastReadGroup;break;default:o(t,a,e)}a=e.next()}return t}}function l(e,a){var t=[],r=!1,n=!1;for(let o=0;o<=4;o++){for(var s={};!e.isEOF()&&0!==a.code&&!n;){switch(a.code){case 10:case 11:case 12:case 13:if(r){n=!0;continue}s.x=a.value,r=!0;break;case 20:case 21:case 22:case 23:s.y=a.value;break;case 30:case 31:case 32:case 33:s.z=a.value;break;default:return t}a=e.next()}t.push(s),r=!1,n=!1}return e.rewind(),t}class i{constructor(){this.ForEntityName="ARC"}parseEntity(e,a){const t={type:a.value};for(a=e.next();!e.isEOF()&&0!==a.code;){switch(a.code){case 10:t.center=s(e);break;case 40:t.radius=a.value;break;case 50:t.startAngle=Math.PI/180*a.value;break;case 51:t.endAngle=Math.PI/180*a.value,t.angleLength=t.endAngle-t.startAngle;break;case 210:t.extrusionDirectionX=a.value;break;case 220:t.extrusionDirectionY=a.value;break;case 230:t.extrusionDirectionZ=a.value;break;default:o(t,a,e)}a=e.next()}return t}}class u{constructor(){this.ForEntityName="ATTDEF"}parseEntity(e,a){var t={type:a.value,scale:1,textStyle:"STANDARD"};for(a=e.next();!e.isEOF()&&0!==a.code;){switch(a.code){case 1:t.text=a.value;break;case 2:t.tag=a.value;break;case 3:t.prompt=a.value;break;case 7:t.textStyle=a.value;break;case 10:t.startPoint=s(e);break;case 11:t.endPoint=s(e);break;case 39:t.thickness=a.value;break;case 40:t.textHeight=a.value;break;case 41:t.scale=a.value;break;case 50:t.rotation=a.value;break;case 51:t.obliqueAngle=a.value;break;case 70:t.invisible=!!(1&a.value),t.constant=!!(2&a.value),t.verificationRequired=!!(4&a.value),t.preset=!!(8&a.value);break;case 71:t.backwards=!!(2&a.value),t.mirrored=!!(4&a.value);break;case 72:t.horizontalJustification=a.value;break;case 73:t.fieldLength=a.value;break;case 74:t.verticalJustification=a.value;break;case 100:break;case 210:t.extrusionDirectionX=a.value;break;case 220:t.extrusionDirectionY=a.value;break;case 230:t.extrusionDirectionZ=a.value;break;default:o(t,a,e)}a=e.next()}return t}}class d{constructor(){this.ForEntityName="CIRCLE"}parseEntity(e,a){const t={type:a.value};for(a=e.next();!e.isEOF()&&0!==a.code;){switch(a.code){case 10:t.center=s(e);break;case 40:t.radius=a.value;break;case 50:t.startAngle=Math.PI/180*a.value;break;case 51:const r=Math.PI/180*a.value;r<t.startAngle?t.angleLength=r+2*Math.PI-t.startAngle:t.angleLength=r-t.startAngle,t.endAngle=r;break;default:o(t,a,e)}a=e.next()}return t}}class v{constructor(){this.ForEntityName="DIMENSION"}parseEntity(e,a){const t={type:a.value};for(a=e.next();!e.isEOF()&&0!==a.code;){switch(a.code){case 2:t.block=a.value;break;case 10:t.anchorPoint=s(e);break;case 11:t.middleOfText=s(e);break;case 12:t.insertionPoint=s(e);break;case 13:t.linearOrAngularPoint1=s(e);break;case 14:t.linearOrAngularPoint2=s(e);break;case 15:t.diameterOrRadiusPoint=s(e);break;case 16:t.arcPoint=s(e);break;case 70:t.dimensionType=a.value;break;case 71:t.attachmentPoint=a.value;break;case 42:t.actualMeasurement=a.value;break;case 1:t.text=a.value;break;case 50:t.angle=a.value;break;default:o(t,a,e)}a=e.next()}return t}}class b{constructor(){this.ForEntityName="ELLIPSE"}parseEntity(e,a){const t={type:a.value};for(a=e.next();!e.isEOF()&&0!==a.code;){switch(a.code){case 10:t.center=s(e);break;case 11:t.majorAxisEndPoint=s(e);break;case 40:t.axisRatio=a.value;break;case 41:t.startAngle=a.value;break;case 42:t.endAngle=a.value;break;case 2:t.name=a.value;break;default:o(t,a,e)}a=e.next()}return t}}class p{constructor(){this.ForEntityName="INSERT"}parseEntity(e,a){const t={type:a.value};for(a=e.next();!e.isEOF()&&0!==a.code;){switch(a.code){case 2:t.name=a.value;break;case 41:t.xScale=a.value;break;case 42:t.yScale=a.value;break;case 43:t.zScale=a.value;break;case 10:t.position=s(e);break;case 50:t.rotation=a.value;break;case 70:t.columnCount=a.value;break;case 71:t.rowCount=a.value;break;case 44:t.columnSpacing=a.value;break;case 45:t.rowSpacing=a.value;break;case 210:t.extrusionDirection=s(e);break;default:o(t,a,e)}a=e.next()}return t}}class f{constructor(){this.ForEntityName="LINE"}parseEntity(e,a){const t={type:a.value,vertices:[]};for(a=e.next();!e.isEOF()&&0!==a.code;){switch(a.code){case 10:t.vertices.unshift(s(e));break;case 11:t.vertices.push(s(e));break;case 210:t.extrusionDirection=s(e);break;case 100:break;default:o(t,a,e)}a=e.next()}return t}}class k{constructor(){this.ForEntityName="LWPOLYLINE"}parseEntity(e,a){const t={type:a.value,vertices:[]};let r=0;for(a=e.next();!e.isEOF()&&0!==a.code;){switch(a.code){case 38:t.elevation=a.value;break;case 39:t.depth=a.value;break;case 70:t.shape=1==(1&a.value),t.hasContinuousLinetypePattern=128==(128&a.value);break;case 90:r=a.value;break;case 10:t.vertices=x(r,e);break;case 43:0!==a.value&&(t.width=a.value);break;case 210:t.extrusionDirectionX=a.value;break;case 220:t.extrusionDirectionY=a.value;break;case 230:t.extrusionDirectionZ=a.value;break;default:o(t,a,e)}a=e.next()}return t}}function x(e,a){if(!e||e<=0)throw Error("n must be greater than 0 verticies");const t=[];let r=!1,n=!1,s=a.lastReadGroup;for(let o=0;o<e;o++){const e={};for(;!a.isEOF()&&0!==s.code&&!n;){switch(s.code){case 10:if(r){n=!0;continue}e.x=s.value,r=!0;break;case 20:e.y=s.value;break;case 30:e.z=s.value;break;case 40:e.startWidth=s.value;break;case 41:e.endWidth=s.value;break;case 42:0!=s.value&&(e.bulge=s.value);break;default:return a.rewind(),r&&t.push(e),a.rewind(),t}s=a.next()}t.push(e),r=!1,n=!1}return a.rewind(),t}class h{constructor(){this.ForEntityName="MTEXT"}parseEntity(e,a){const t={type:a.value};for(a=e.next();!e.isEOF()&&0!==a.code;){switch(a.code){case 3:case 1:t.text?t.text+=a.value:t.text=a.value;break;case 10:t.position=s(e);break;case 11:t.directionVector=s(e);break;case 40:t.height=a.value;break;case 41:t.width=a.value;break;case 50:t.rotation=a.value;break;case 71:t.attachmentPoint=a.value;break;case 72:t.drawingDirection=a.value;break;default:o(t,a,e)}a=e.next()}return t}}class y{constructor(){this.ForEntityName="POINT"}parseEntity(e,a){const t={type:a.value};for(a=e.next();!e.isEOF()&&0!==a.code;){switch(a.code){case 10:t.position=s(e);break;case 39:t.thickness=a.value;break;case 210:t.extrusionDirection=s(e);break;case 100:break;default:o(t,a,e)}a=e.next()}return t}}class g{constructor(){this.ForEntityName="VERTEX"}parseEntity(e,a){var t={type:a.value};for(a=e.next();!e.isEOF()&&0!==a.code;){switch(a.code){case 10:t.x=a.value;break;case 20:t.y=a.value;break;case 30:t.z=a.value;break;case 40:case 41:break;case 42:0!=a.value&&(t.bulge=a.value);break;case 70:t.curveFittingVertex=0!=(1&a.value),t.curveFitTangent=0!=(2&a.value),t.splineVertex=0!=(8&a.value),t.splineControlPoint=0!=(16&a.value),t.threeDPolylineVertex=0!=(32&a.value),t.threeDPolylineMesh=0!=(64&a.value),t.polyfaceMeshVertex=0!=(128&a.value);break;case 50:break;case 71:t.faceA=a.value;break;case 72:t.faceB=a.value;break;case 73:t.faceC=a.value;break;case 74:t.faceD=a.value;break;default:o(t,a,e)}a=e.next()}return t}}class E{constructor(){this.ForEntityName="POLYLINE"}parseEntity(e,a){var t={type:a.value,vertices:[]};for(a=e.next();!e.isEOF()&&0!==a.code;){switch(a.code){case 10:case 20:case 30:break;case 39:t.thickness=a.value;break;case 40:case 41:break;case 70:t.shape=0!=(1&a.value),t.includesCurveFitVertices=0!=(2&a.value),t.includesSplineFitVertices=0!=(4&a.value),t.is3dPolyline=0!=(8&a.value),t.is3dPolygonMesh=0!=(16&a.value),t.is3dPolygonMeshClosed=0!=(32&a.value),t.isPolyfaceMesh=0!=(64&a.value),t.hasContinuousLinetypePattern=0!=(128&a.value);break;case 71:case 72:case 73:case 74:case 75:break;case 210:t.extrusionDirection=s(e);break;default:o(t,a,e)}a=e.next()}return t.vertices=function(e,a){const t=new g,r=[];for(;!e.isEOF();)if(0===a.code)if("VERTEX"===a.value)r.push(t.parseEntity(e,a)),a=e.lastReadGroup;else if("SEQEND"===a.value){w(e,a);break}return r}(e,a),t}}function w(e,a){const t={type:a.value};for(a=e.next();!e.isEOF()&&0!=a.code;)o(t,a,e),a=e.next();return t}class m{constructor(){this.ForEntityName="SOLID"}parseEntity(e,a){const t={type:a.value,points:[]};for(a=e.next();!e.isEOF()&&0!==a.code;){switch(a.code){case 10:t.points[0]=s(e);break;case 11:t.points[1]=s(e);break;case 12:t.points[2]=s(e);break;case 13:t.points[3]=s(e);break;case 210:t.extrusionDirection=s(e);break;default:o(t,a,e)}a=e.next()}return t}}class F{constructor(){this.ForEntityName="SPLINE"}parseEntity(e,a){const t={type:a.value};for(a=e.next();!e.isEOF()&&0!==a.code;){switch(a.code){case 10:t.controlPoints||(t.controlPoints=[]),t.controlPoints.push(s(e));break;case 11:t.fitPoints||(t.fitPoints=[]),t.fitPoints.push(s(e));break;case 12:t.startTangent=s(e);break;case 13:t.endTangent=s(e);break;case 40:t.knotValues||(t.knotValues=[]),t.knotValues.push(a.value);break;case 70:0!=(1&a.value)&&(t.closed=!0),0!=(2&a.value)&&(t.periodic=!0),0!=(4&a.value)&&(t.rational=!0),0!=(8&a.value)&&(t.planar=!0),0!=(16&a.value)&&(t.planar=!0,t.linear=!0);break;case 71:t.degreeOfSplineCurve=a.value;break;case 72:t.numberOfKnots=a.value;break;case 73:t.numberOfControlPoints=a.value;break;case 74:t.numberOfFitPoints=a.value;break;case 210:t.normalVector=s(e);break;default:o(t,a,e)}a=e.next()}return t}}class P{constructor(){this.ForEntityName="TEXT"}parseEntity(e,a){const t={type:a.value};for(a=e.next();!e.isEOF()&&0!==a.code;){switch(a.code){case 10:t.startPoint=s(e);break;case 11:t.endPoint=s(e);break;case 40:t.textHeight=a.value;break;case 41:t.xScale=a.value;break;case 50:t.rotation=a.value;break;case 1:t.text=a.value;break;case 72:t.halign=a.value;break;case 73:t.valign=a.value;break;default:o(t,a,e)}a=e.next()}return t}}var N=t(43),O=t.n(N);O().setLevel("error");class T{constructor(){var e;this._entityHandlers={},(e=this).registerEntityHandler(c),e.registerEntityHandler(i),e.registerEntityHandler(u),e.registerEntityHandler(d),e.registerEntityHandler(v),e.registerEntityHandler(b),e.registerEntityHandler(p),e.registerEntityHandler(f),e.registerEntityHandler(k),e.registerEntityHandler(h),e.registerEntityHandler(y),e.registerEntityHandler(E),e.registerEntityHandler(m),e.registerEntityHandler(F),e.registerEntityHandler(P)}parse(e){return"string"==typeof e?this._parse(e):(console.error("Cannot read dxf source of type `"+typeof e),null)}registerEntityHandler(e){const a=new e;this._entityHandlers[a.ForEntityName]=a}parseSync(e){return this.parse(e)}parseStream(e){let a="";const t=this;return new Promise(((r,n)=>{e.on("data",(e=>{a+=e})),e.on("end",(()=>{try{r(t._parse(a))}catch(e){n(e)}})),e.on("error",(e=>{n(e)}))}))}_parse(a){const t={};let r=0;const s=a.split(/\r\n|\r|\n/g),o=new e(s);if(!o.hasNext())throw Error("Empty file");const c=this;let l;function i(){let e=null,a=null;const t={};for(l=o.next();;){if(L(l,0,"ENDSEC")){e&&(t[e]=a);break}9===l.code?(e&&(t[e]=a),e=l.value):10===l.code?a={x:l.value}:20===l.code?a.y=l.value:30===l.code?a.z=l.value:a=l.value,l=o.next()}return l=o.next(),t}function u(){const e={};for(l=o.next();"EOF"!==l.value&&!L(l,0,"ENDSEC");)if(L(l,0,"BLOCK")){O().debug("block {");const a=d();O().debug("}"),h(a),a.name?e[a.name]=a:O().error('block with handle "'+a.handle+'" is missing a name.')}else S(l),l=o.next();return e}function d(){const e={};for(l=o.next();"EOF"!==l.value;){switch(l.code){case 1:e.xrefPath=l.value,l=o.next();break;case 2:e.name=l.value,l=o.next();break;case 3:e.name2=l.value,l=o.next();break;case 5:e.handle=l.value,l=o.next();break;case 8:e.layer=l.value,l=o.next();break;case 10:e.position=x(l),l=o.next();break;case 67:e.paperSpace=!(!l.value||1!=l.value),l=o.next();break;case 70:0!=l.value&&(e.type=l.value),l=o.next();break;case 100:l=o.next();break;case 330:e.ownerHandle=l.value,l=o.next();break;case 0:if("ENDBLK"==l.value)break;e.entities=k(!0);break;default:S(l),l=o.next()}if(L(l,0,"ENDBLK")){l=o.next();break}}return e}function v(){const e={};for(l=o.next();"EOF"!==l.value&&!L(l,0,"ENDSEC");)L(l,0,"TABLE")?(l=o.next(),f[l.value]?(O().debug(l.value+" Table {"),e[f[l.value].tableName]=p(l),O().debug("}")):O().debug("Unhandled Table "+l.value)):l=o.next();return l=o.next(),e}const b="ENDTAB";function p(e){const a=f[e.value],t={};let r=0;for(l=o.next();!L(l,0,b);)switch(l.code){case 5:t.handle=l.value,l=o.next();break;case 330:t.ownerHandle=l.value,l=o.next();break;case 100:"AcDbSymbolTable"===l.value||S(l),l=o.next();break;case 70:r=l.value,l=o.next();break;case 0:l.value===a.dxfSymbolName?t[a.tableRecordsProperty]=a.parseTableRecords():(S(l),l=o.next());break;default:S(l),l=o.next()}const n=t[a.tableRecordsProperty];if(n){let e=n.constructor===Array?n.length:"object"==typeof n?Object.keys(n).length:void 0;r!==e&&O().warn("Parsed "+e+" "+a.dxfSymbolName+"'s but expected "+r)}return l=o.next(),t}const f={VPORT:{tableRecordsProperty:"viewPorts",tableName:"viewPort",dxfSymbolName:"VPORT",parseTableRecords:function(){const e=[];let a={};for(O().debug("ViewPort {"),l=o.next();!L(l,0,b);)switch(l.code){case 2:a.name=l.value,l=o.next();break;case 10:a.lowerLeftCorner=x(l),l=o.next();break;case 11:a.upperRightCorner=x(l),l=o.next();break;case 12:a.center=x(l),l=o.next();break;case 13:a.snapBasePoint=x(l),l=o.next();break;case 14:a.snapSpacing=x(l),l=o.next();break;case 15:a.gridSpacing=x(l),l=o.next();break;case 16:a.viewDirectionFromTarget=x(l),l=o.next();break;case 17:a.viewTarget=x(l),l=o.next();break;case 42:a.lensLength=l.value,l=o.next();break;case 43:a.frontClippingPlane=l.value,l=o.next();break;case 44:a.backClippingPlane=l.value,l=o.next();break;case 45:a.viewHeight=l.value,l=o.next();break;case 50:a.snapRotationAngle=l.value,l=o.next();break;case 51:a.viewTwistAngle=l.value,l=o.next();break;case 79:a.orthographicType=l.value,l=o.next();break;case 110:a.ucsOrigin=x(l),l=o.next();break;case 111:a.ucsXAxis=x(l),l=o.next();break;case 112:a.ucsYAxis=x(l),l=o.next();break;case 110:a.ucsOrigin=x(l),l=o.next();break;case 281:a.renderMode=l.value,l=o.next();break;case 281:a.defaultLightingType=l.value,l=o.next();break;case 292:a.defaultLightingOn=l.value,l=o.next();break;case 330:a.ownerHandle=l.value,l=o.next();break;case 63:case 421:case 431:a.ambientColor=l.value,l=o.next();break;case 0:"VPORT"===l.value&&(O().debug("}"),e.push(a),O().debug("ViewPort {"),a={},l=o.next());break;default:S(l),l=o.next()}return O().debug("}"),e.push(a),e}},LTYPE:{tableRecordsProperty:"lineTypes",tableName:"lineType",dxfSymbolName:"LTYPE",parseTableRecords:function(){const e={};let a,t={},r=0;for(O().debug("LType {"),l=o.next();!L(l,0,"ENDTAB");)switch(l.code){case 2:t.name=l.value,a=l.value,l=o.next();break;case 3:t.description=l.value,l=o.next();break;case 73:r=l.value,r>0&&(t.pattern=[]),l=o.next();break;case 40:t.patternLength=l.value,l=o.next();break;case 49:t.pattern.push(l.value),l=o.next();break;case 0:O().debug("}"),r>0&&r!==t.pattern.length&&O().warn("lengths do not match on LTYPE pattern"),e[a]=t,t={},O().debug("LType {"),l=o.next();break;default:l=o.next()}return O().debug("}"),e[a]=t,e}},LAYER:{tableRecordsProperty:"layers",tableName:"layer",dxfSymbolName:"LAYER",parseTableRecords:function(){const e={};let a,t={};for(O().debug("Layer {"),l=o.next();!L(l,0,"ENDTAB");)switch(l.code){case 2:t.name=l.value,a=l.value,l=o.next();break;case 62:t.visible=l.value>=0,t.colorIndex=Math.abs(l.value),t.color=(r=t.colorIndex,n[r]),l=o.next();break;case 70:t.frozen=0!=(1&l.value)||0!=(2&l.value),l=o.next();break;case 0:"LAYER"===l.value&&(O().debug("}"),e[a]=t,O().debug("Layer {"),t={},a=void 0,l=o.next());break;default:S(l),l=o.next()}var r;return O().debug("}"),e[a]=t,e}}};function k(e){const a=[],t=e?"ENDBLK":"ENDSEC";for(e||(l=o.next());;)if(0===l.code){if(l.value===t)break;const e=c._entityHandlers[l.value];if(null==e){O().warn("Unhandled entity "+l.value),l=o.next();continue}{O().debug(l.value+" {");const t=e.parseEntity(o,l);l=o.lastReadGroup,O().debug("}"),h(t),a.push(t)}}else l=o.next();return"ENDSEC"==t&&(l=o.next()),a}function x(e){const a={};let t=e.code;if(a.x=e.value,t+=10,(e=o.next()).code!=t)throw new Error("Expected code for point value to be "+t+" but got "+e.code+".");return a.y=e.value,t+=10,(e=o.next()).code!=t?(o.rewind(),a):(a.z=e.value,a)}function h(e){if(!e)throw new TypeError("entity cannot be undefined or null");e.handle||(e.handle=r++)}return function(){for(l=o.next();!o.isEOF();)if(0===l.code&&"SECTION"===l.value){if(l=o.next(),2!==l.code){console.error("Unexpected code %s after 0:SECTION",D(l)),l=o.next();continue}"HEADER"===l.value?(O().debug("> HEADER"),t.header=i(),O().debug("<")):"BLOCKS"===l.value?(O().debug("> BLOCKS"),t.blocks=u(),O().debug("<")):"ENTITIES"===l.value?(O().debug("> ENTITIES"),t.entities=k(!1),O().debug("<")):"TABLES"===l.value?(O().debug("> TABLES"),t.tables=v(),O().debug("<")):"EOF"===l.value?O().debug("EOF"):O().warn("Skipping section '%s'",l.value)}else l=o.next()}(),t}}function L(e,a,t){return e.code===a&&e.value===t}function S(e){O().debug("unhandled group "+D(e))}function D(e){return e.code+":"+e.value}})(),r.DxfParser})()}));</script>
+<script src="https://cdn.jsdelivr.net/npm/dxf-parser@1.1.2/dist/dxf-parser.js"></script>
 <script>
-window.GFC_STANDALONE=true;
 // Auto layout engine: walls + doors DXF -> checkout + gondolas
 (function (root) {
   const POST = 25;
   const DEF = {
     grid: 50,
     wallH: 26, centerH: 15, highH: 17,
-    aisle: 1100,        // between center runs (min 1000)
-    perim: 1100,        // wall (gondola front) to island (min 1080)
-    cross: 1200,        // cross aisle between runs in one row (min 1000)
+    aisle: 1050, aisleMax: 1200,   // between center runs: packed at the low end, spread up to the high end
+    perim: 1100, perimMax: 1300,   // wall (gondola front) to island
+    cross: 1200, crossMax: 1500,   // cross aisle between runs in one row
+    spread: true,       // spread rows and stretch run ends so no aisle is left wider than its range
     main: 2000,         // 주동선 width; 0 = none
     maxGap: 1600,       // no aisle wider than this
     mainH: 14,          // height of runs lining the 주동선
@@ -533,6 +534,8 @@ window.GFC_STANDALONE=true;
     // every aisle width stays between 1000 and the maximum gap (default 1600)
     const MAXG = Math.max(1000, opt.maxGap || 1600), clampG = (v) => Math.min(MAXG, Math.max(1000, v));
     opt.aisle = clampG(opt.aisle); opt.cross = clampG(opt.cross); opt.perim = clampG(opt.perim);
+    // each aisle is a range: the low end packs the floor, the high end is how far it may open up
+    opt.aisleMax = Math.max(opt.aisle, clampG(opt.aisleMax || opt.aisle)); opt.perimMax = Math.max(opt.perim, clampG(opt.perimMax || opt.perim)); opt.crossMax = Math.max(opt.cross, clampG(opt.crossMax || opt.cross));
     if (opt.main) opt.main = Math.min(3000, Math.max(1500, opt.main)); // 주동선 1500~3000
     const GE_W = opt.geSize === 7 ? 725 : 925, GE_N = opt.geSize === 7 ? 7 : 9;
     let g = opt.grid;
@@ -930,14 +933,36 @@ window.GFC_STANDALONE=true;
       // far end: the end of the last stretch along the axis where a whole run width is free and long enough
       // a column standing on the 주동선 line doesn't end the band: its columns slide past it
       const colAt = (q) => { const i = G.ix(q.x), j = G.iy(q.y); return i >= 0 && j >= 0 && i < G.W && j < G.H && colM[j * G.W + i] === 1; };
-      const allA = (t) => { for (let o = -CEN_D / 2 + 25; o <= CEN_D / 2 - 25; o += 100) { const q = alongX ? { x: t, y: c + o } : { x: c + o, y: t }; if (!Aat(q) && !colAt(q)) return false; } return true; };
-      let farA = null, t = e0, seenS = false, segStart = null;
-      for (let n = 0; n < 4000; n++, t += dir * g) {
-        const q = ptAt(t);
-        if (!inS(q.x, q.y)) { if (seenS && n > 40) { if (opt.debug) console.log("band stop", q, n); break; } }
-        else seenS = true;
-        if (allA(t)) { if (segStart == null) segStart = t; if (Math.abs(t - segStart) >= headLen) farA = t; }
-        else segStart = null;
+      // the band's far end is read on several lines across it, not only on the 주동선 axis: a small obstacle
+      // on the axis (a pillar, a fixture) must not pull the whole band away from the back wall
+      const farOf = (cc) => {
+        const allA = (t) => { for (let o = -CEN_D / 2 + 25; o <= CEN_D / 2 - 25; o += 100) { const q = alongX ? { x: t, y: cc + o } : { x: cc + o, y: t }; if (!Aat(q) && !colAt(q)) return false; } return true; };
+        let far = null, t = e0, seenS = false, segStart = null;
+        for (let n = 0; n < 4000; n++, t += dir * g) {
+          const q = alongX ? { x: t, y: cc } : { x: cc, y: t };
+          if (!inS(q.x, q.y)) { if (seenS && n > 40) break; }
+          else seenS = true;
+          if (allA(t)) { if (segStart == null) segStart = t; if (Math.abs(t - segStart) >= headLen) far = t; }
+          else segStart = null;
+        }
+        return far;
+      };
+      let farA = farOf(c);
+      {
+        // the band's far end follows most of the band, not just the axis: when the lines beside the axis mostly
+        // reach farther toward the back wall (by up to 6 m), the band moves back with them
+        const pc = CEN_D + opt.aisle;
+        if (farA != null && Math.abs(farA - e0) > headLen + 6000) {
+          const vals = [];
+          for (let k = -8; k <= 8; k++) { if (!k) continue; const f = farOf(c + k * pc); if (f != null && dir * (f - farA) > -500) vals.push(f); }
+          const farther = vals.filter((f) => dir * (f - farA) > 2 * g && dir * (f - farA) <= 6000);
+          if (farther.length >= 3 && farther.length * 2 > vals.length + 1) {
+            farther.sort((p, q) => dir * (p - q));
+            const med = farther[Math.floor(farther.length / 2)];
+            if (opt.debug) console.log("band far end: axis", farA, "-> most lines", med, farther.length, "/", vals.length + 1);
+            farA = med;
+          }
+        }
       }
       let headStart = null;
       if (opt.debug) console.log("farA", farA, e0, headLen);
@@ -1018,21 +1043,41 @@ window.GFC_STANDALONE=true;
       }
       if (spine.head) {
         const hd = spine.head, aLo = Math.min(hd.start, hd.end), aHi = Math.max(hd.start, hd.end);
-        const fits = (x) => {
-          for (let tt = x - CEN_D / 2 + g / 2; tt < x + CEN_D / 2; tt += g) for (let al = aLo + g / 2; al < aHi; al += g) {
+        const fitsR = (x, lo2, hi2) => {
+          for (let tt = x - CEN_D / 2 + g / 2; tt < x + CEN_D / 2; tt += g) for (let al = lo2 + g / 2; al < hi2; al += g) {
             const q = alongX ? { x: al, y: tt } : { x: tt, y: al };
             const i = G.ix(q.x), j = G.iy(q.y); if (i < 0 || j < 0 || i >= G.W || j >= G.H || !A0[j * G.W + i]) return false;
           }
           return true;
         };
+        // a column under a wall bump keeps the band's front line and gets fewer modules (at least 3)
+        // each band column keeps the band's front line and runs back toward the wall as far as it fits
+        // (up to 한 줄 최대 칸수 + 1), so no band column stops short of the back wall; under a wall bump it gets
+        // fewer modules (at least 3)
+        const capB = opt.maxUnits + 1;
+        const fitN = (x) => {
+          const maxLen = GE_D + capB * 900 + POST;
+          let ok = 0;
+          for (let len = GE_D + 3 * 600 + POST; len <= maxLen; len += g) {
+            const near = hd.start, far = near + hd.dir * len;
+            if (fitsR(x, Math.min(near, far), Math.max(near, far))) ok = len; else break;
+          }
+          if (!ok) return null;
+          const mods = fillCenter(ok - GE_D, capB);
+          return mods && mods.length >= 3 ? mods : null;
+        };
         // columns at the run pitch from the head run outward; where a column or wall bump is in the way,
         // slide the next column along until it fits
-        hd.cols = [c];
+        hd.colN = {};
+        const n0 = fitN(c);
+        hd.cols = n0 ? [c] : [];
+        if (n0) hd.colN[c] = n0;
         const pitchC = CEN_D + opt.aisle;
         for (const sgn of [1, -1]) {
           let last = c, x = c + sgn * pitchC, misses = 0;
           while (misses < 200) {
-            if (fits(x)) { hd.cols.push(x); last = x; x += sgn * pitchC; misses = 0; }
+            const n = fitN(x);
+            if (n) { hd.cols.push(x); hd.colN[x] = n; last = x; x += sgn * pitchC; misses = 0; }
             else { x += sgn * 100; misses++; }
           }
         }
@@ -1244,7 +1289,146 @@ window.GFC_STANDALONE=true;
     if (spine && spine.head) {
       const hd = spine.head, lo = Math.min(hd.start, hd.end);
       if (!bestC) bestC = { sc: 0, rs: [] };
-      for (const x of hd.cols || []) bestC.rs.push({ hz: spine.alongX, v: x - CEN_D / 2, st: lo, mods: Array(hd.n).fill(900), geS: hd.dir > 0, geE: hd.dir < 0, useGE: true, runLen: hd.len, band: true });
+      for (const x of hd.cols || []) {
+        const mods = (hd.colN && hd.colN[x]) || Array(hd.n).fill(900), len = GE_D + mods.reduce((a, b) => a + b, 0) + POST;
+        const st = hd.dir > 0 ? hd.start : hd.start - len;
+        bestC.rs.push({ hz: spine.alongX, v: x - CEN_D / 2, st, mods, geS: hd.dir > 0, geE: hd.dir < 0, useGE: true, runLen: len, band: true });
+      }
+    }
+
+    // ---- spread: aisles are ranges. Packing used the low end; now rows slide toward walls that are too far
+    // away (opening the aisles between rows up to their high end), and run ends facing a wall stretch toward it,
+    // so no wall-to-island gap is left much wider than its range ----
+    if (bestC && opt.spread !== false && bestC.rs.length) {
+      const prC = opt.perim / g;
+      const SP = new Uint8Array(G.N); for (let i = 0; i < G.N; i++) SP[i] = !A[i] && !B[i] && !colM[i] && dB[i] >= prC - 0.01 ? 1 : 0;
+      const rs = bestC.rs;
+      const rectOf = (r2) => { const u0 = r2.st, u1 = r2.st + r2.runLen, v0 = r2.v, v1 = r2.v + CEN_D; return r2.hz ? [u0, v0, u1, v1] : [v0, u0, v1, u1]; };
+      // the straight clearances are checked by the casts below; diagonally (round a wall corner) a run may
+      // come as close as 1000
+      const A2 = new Uint8Array(G.N); const pr2 = Math.max(1000 / g, prC - 3);
+      for (let i = 0; i < G.N; i++) A2[i] = A[i] || (!SP[i] && !B[i] && !colM[i] && dB[i] >= pr2) ? 1 : 0;
+      const fitsA = (r2) => {
+        const [x0, y0, x1, y1] = rectOf(r2);
+        for (let y = y0 + g / 2; y < y1; y += g) for (let x = x0 + g / 2; x < x1; x += g) { const i = G.ix(x), j = G.iy(y); if (i < 0 || j < 0 || i >= G.W || j >= G.H || !A2[j * G.W + i]) return false; }
+        return true;
+      };
+      const overlapsRun = (r2, self) => { const a = rectOf(r2); for (const o of rs) { if (o === r2 || self.includes(o)) continue; const b = rectOf(o); if (a[0] < b[2] - 1 && b[0] < a[2] - 1 && a[1] < b[3] - 1 && b[1] < a[3] - 1) return true; } return false; };
+      // free distance from a point on a run's edge, along world direction (dx,dy): to a wall/fixture, the 주동선
+      // (or a column / band), another run, or open floor beyond 8 m
+      const cast = (x, y, dx, dy, self) => {
+        let best = { d: 8000, t: "open" };
+        for (const o of rs) {
+          if (self.includes(o)) continue;
+          const [x0, y0, x1, y1] = rectOf(o);
+          if (dx) { if (y > y0 && y < y1) { const d = dx > 0 ? x0 - x : x - x1; if (d >= -1 && d < best.d) best = { d: Math.max(0, d), t: "run" }; } }
+          else { if (x > x0 && x < x1) { const d = dy > 0 ? y0 - y : y - y1; if (d >= -1 && d < best.d) best = { d: Math.max(0, d), t: "run" }; } }
+        }
+        for (let s2 = g / 2; s2 < best.d; s2 += g / 2) {
+          const i = G.ix(x + dx * s2), j = G.iy(y + dy * s2);
+          if (i < 0 || j < 0 || i >= G.W || j >= G.H) return { d: s2, t: "open" };
+          const k = j * G.W + i;
+          if (B[k]) return { d: s2, t: "wall" };
+          if (SP[k]) return { d: s2, t: "spine" };
+        }
+        return best;
+      };
+      // a run that just misses at one end (a wall corner) may swap a module for a shorter one, keeping its
+      // module count (and faces)
+      const trimFit = (r2) => {
+        const n0 = r2.mods.length, ge = (r2.geS ? GE_D : 0) + (r2.geE ? GE_D : 0), st0 = r2.st, len0 = r2.runLen, mods0 = r2.mods;
+        // first keep the module count; failing that, give up one module (a run of 3 or more) so the row can move
+        for (const keep of [n0, n0 - 1]) for (let cut = 50; cut <= (keep === n0 ? 600 : 1200); cut += 50) for (const side of [1, -1]) {
+          if (keep < 3 && keep < n0) continue;
+          const mods = fillCenter(len0 - cut - ge - POST, keep);
+          if (!mods || mods.length < keep) continue;
+          const len = mods.reduce((a, b) => a + b, 0) + POST + ge;
+          r2.mods = mods; r2.runLen = len; r2.st = side > 0 ? st0 : st0 + len0 - len;
+          if (fitsA(r2)) return true;
+        }
+        r2.st = st0; r2.runLen = len0; r2.mods = mods0; return false;
+      };
+      // ---- across: rows (runs sharing a line) slide as one ----
+      const groups = new Map();
+      // rows are tied to the column bay only between free-standing column lines; columns built into a wall
+      // (pilasters) don't hold the rows next to that wall, which may then spread toward it
+      const freeCol = (c) => { const r = Math.max(c.x1 - c.x0, c.y1 - c.y0) / 2 + 700; return [[r, 0], [-r, 0], [0, r], [0, -r]].every(([dx, dy]) => { const i = G.ix(c.cx + dx), j = G.iy(c.cy + dy); return i >= 0 && j >= 0 && i < G.W && j < G.H && S[j * G.W + i] && !B[j * G.W + i]; }); };
+      const gridSpan = (hz) => {
+        const cg = hz ? colGrid.y : colGrid.x; if (!RG[hz] || !cg.lines.length) return null;
+        const key = hz ? "cy" : "cx";
+        const vs = cg.lines.filter((l) => colGrid.cols.some((c) => Math.abs(c[key] - l.v) < 500 && freeCol(c))).map((l) => l.v);
+        if (!vs.length) return [Infinity, -Infinity];
+        return [Math.min(...vs) - CEN_D, Math.max(...vs) + CEN_D];
+      };
+      const GS = { true: gridSpan(true), false: gridSpan(false) };
+      for (const r2 of rs) { const gs = GS[r2.hz]; if (gs && r2.v + CEN_D > gs[0] && r2.v < gs[1])  continue; /* rows set by the column bay stay */ const k = (r2.hz ? "h" : "v") + Math.round(r2.v); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r2); }
+      const lim = { wall: [opt.perim, opt.perimMax], run: [opt.aisle, opt.aisleMax], open: [0, Infinity], spine: [0, 0] };
+      const sideGap = (grp, sg) => {
+        let best = null;
+        for (const r2 of grp) {
+          const ve = sg < 0 ? r2.v : r2.v + CEN_D;
+          for (let u = r2.st + 150; u <= r2.st + r2.runLen - 150; u += 300) {
+            const q = r2.hz ? cast(u, ve, 0, sg, grp) : cast(ve, u, sg, 0, grp);
+            if (!best || q.d < best.d) best = q;
+          }
+        }
+        return best || { d: 8000, t: "open" };
+      };
+      const G2 = [...groups.values()];
+      for (let pass = 0; pass < 300; pass++) {
+        let moved = 0;
+        for (const grp of G2) {
+          const lo = sideGap(grp, -1), hi = sideGap(grp, 1);
+          if ((lo.t === "spine" && lo.d < 2 * g) || (hi.t === "spine" && hi.d < 2 * g)) continue; // rows lining the 주동선 stay
+          const ex = (q) => (q.t === "open" || q.t === "spine" ? -Infinity : q.d - lim[q.t][1]);
+          const eLo = ex(lo), eHi = ex(hi);
+          // balance the two sides' excess over their range (a negative excess is room left in the range):
+          // a far wall pulls the row toward it, and the opened aisle behind passes the pull on to the next row
+          let d = 0; // + moves toward hi
+          const capHi = hi.t === "run" || hi.t === "wall" ? lim[hi.t][1] - hi.d : Infinity, capLo = lo.t === "run" || lo.t === "wall" ? lim[lo.t][1] - lo.d : Infinity;
+          if (eHi > eLo + 10 && eHi > -Infinity) d = eLo === -Infinity ? (eHi > 0 ? Math.min(eHi, hi.d - lim[hi.t][0]) : 0) : Math.min((eHi - eLo) / 2, hi.d - lim[hi.t][0], Math.max(0, capLo));
+          else if (eLo > eHi + 10 && eLo > -Infinity) d = eHi === -Infinity ? (eLo > 0 ? -Math.min(eLo, lo.d - lim[lo.t][0]) : 0) : -Math.min((eLo - eHi) / 2, lo.d - lim[lo.t][0], Math.max(0, capHi));
+          if (Math.abs(d) < 5) continue;
+          d = Math.round(d / 5) * 5;
+          for (let tries = 0; tries < 6 && Math.abs(d) >= 5; tries++, d = Math.round(d / 10) * 5) {
+            grp.forEach((r2) => (r2.v += d));
+            const saved = grp.map((r2) => ({ st: r2.st, runLen: r2.runLen, mods: r2.mods }));
+            if (grp.every((r2) => (fitsA(r2) || trimFit(r2)) && !overlapsRun(r2, grp))) { moved += Math.abs(d); break; }
+            grp.forEach((r2, k) => { r2.v -= d; Object.assign(r2, saved[k]); });
+          }
+        }
+        if (moved < 1) { if (opt.debug) console.log("spread passes", pass); break; }
+      }
+      if (opt.debug) for (const grp of G2) { const lo = sideGap(grp, -1), hi = sideGap(grp, 1); console.log("grp2", grp[0].hz ? "h" : "v", Math.round(grp[0].v), grp.length, "lo", lo.t, Math.round(lo.d), "hi", hi.t, Math.round(hi.d)); }
+      // ---- along: a run end facing a wall too far away grows toward it (more modules), then slides by
+      // widening the cross aisle behind it (up to its high end) ----
+      const capU = opt.maxUnits + 1;
+      for (const r2 of rs) {
+        if (r2.band) continue;
+        for (const sg of [1, -1]) {
+          const end = () => (sg > 0 ? r2.st + r2.runLen : r2.st);
+          const castEnd = (sgn, pos) => { let best = null; for (let v = r2.v + 100; v <= r2.v + CEN_D - 100; v += (CEN_D - 200) / 2) { const q = r2.hz ? cast(pos, v, sgn, 0, [r2]) : cast(v, pos, 0, sgn, [r2]); if (!best || q.d < best.d) best = q; } return best; };
+          const q = castEnd(sg, end());
+          if (q.t !== "wall" || q.d <= opt.perimMax) continue;
+          const save = { st: r2.st, runLen: r2.runLen, mods: r2.mods };
+          const geLenR = (r2.geS ? GE_D : 0) + (r2.geE ? GE_D : 0);
+          const avail = r2.runLen + q.d - opt.perim;
+          const mods = fillCenter(avail - geLenR - POST, capU);
+          if (mods && mods.reduce((a, b) => a + b, 0) > r2.mods.reduce((a, b) => a + b, 0)) {
+            const len = mods.reduce((a, b) => a + b, 0) + POST + geLenR;
+            r2.mods = mods; if (sg < 0) r2.st = r2.st + r2.runLen - len; r2.runLen = len;
+            if (!fitsA(r2) || overlapsRun(r2, [r2])) Object.assign(r2, save);
+          }
+          // still too far: slide toward the wall if the aisle behind it may open up
+          const q2 = castEnd(sg, end());
+          if (q2.t === "wall" && q2.d > opt.perimMax) {
+            const back = castEnd(-sg, sg > 0 ? r2.st : r2.st + r2.runLen);
+            const room = back.t === "run" ? opt.crossMax - back.d : back.t === "open" ? Infinity : 0;
+            let s2 = Math.min(q2.d - opt.perim, room); s2 = Math.floor(s2 / 5) * 5;
+            if (s2 >= 5) { const st0 = r2.st; r2.st += sg * s2; if (!fitsA(r2) || overlapsRun(r2, [r2])) r2.st = st0; }
+          }
+        }
+      }
     }
     if (bestC) {
       // runs close to wall gondolas (and not on the 주동선) are the high ones
@@ -1634,7 +1818,8 @@ function opts() {
   return {
     segs: baseSegs, layerKind: lk,
     wallH: +$("oWallH").value, centerH: +$("oCenH").value, highH: +$("oHighH").value,
-    aisle: num("oAisle", 1100), perim: num("oPerim", 1200), cross: num("oCross", 1200),
+    aisle: num("oAisle", 1050), perim: num("oPerim", 1100), cross: num("oCross", 1200),
+    aisleMax: num("oAisleMax", 1200), perimMax: num("oPerimMax", 1300), crossMax: num("oCrossMax", 1500),
     maxUnits: Math.max(2, Math.min(15, Math.round(num("oMax", 6)))), orient: $("oOrient").value,
     kiosks: $("oKiosk").value === "auto" ? "auto" : +$("oKiosk").value, ge: $("oGE").checked, geSize: +$("oGESize").value, colAlign: $("oCol").checked, checkout: $("oCo").checked,
     entrance: entranceOverride, floorPoint: floorOverride, mainPoint: mainOverride, mains: $("oMains").value === "auto" ? "auto" : +$("oMains").value, mainsDir: $("oMainsDir").value, mainPoints: extraMains.length ? extraMains : null,
@@ -1645,7 +1830,7 @@ function opts() {
 
 function wallNote() { const h = +$("oWallH").value; $("wallNote").textContent = h < 21 ? `벽면 ${h}00은 면수 집계 도구에서는 '2100 이상 = 벽면' 기준이라 중앙으로 세져요.` : ""; }
 $("oWallH").addEventListener("change", wallNote); wallNote();
-const GAPS = ["oAisle", "oPerim", "oCross"];
+const GAPS = ["oAisle", "oPerim", "oCross", "oAisleMax", "oPerimMax", "oCrossMax"];
 const maxGap = () => Math.max(1000, +$("oMaxGap").value || 1600);
 function clampGaps(changed) {
   const mx = maxGap(); const msgs = [];
@@ -1655,6 +1840,10 @@ function clampGaps(changed) {
     if (v < 1000) { $(id).value = 1000; msgs.push("최소 1000"); }
     else if (v > mx) { $(id).value = mx; msgs.push(`최대 ${mx}`); }
   });
+  // a range never runs backwards: the side just edited wins
+  for (const [lo, hi] of [["oAisle", "oAisleMax"], ["oPerim", "oPerimMax"], ["oCross", "oCrossMax"]]) {
+    if (+$(lo).value > +$(hi).value) { if (changed === hi) $(lo).value = $(hi).value; else $(hi).value = $(lo).value; msgs.push("범위 앞쪽 ≤ 뒤쪽"); }
+  }
   if (msgs.length) status(`통로 폭을 ${[...new Set(msgs)].join("·")}에 맞췄어요.`);
 }
 GAPS.concat(["oMaxGap"]).forEach((id) => $(id).addEventListener("change", () => clampGaps(id)));
@@ -1662,7 +1851,7 @@ $("oMainAxis").addEventListener("change", () => { mainOverride = null; extraMain
 ["oMains", "oMainsDir"].forEach((id) => $(id).addEventListener("change", () => { extraMains = []; }));
 let runTimer = 0;
 function schedule() { clearTimeout(runTimer); runTimer = setTimeout(run, 250); }
-["oWallH", "oCenH", "oHighH", "oAisle", "oPerim", "oCross", "oMax", "oOrient", "oKiosk", "oPos", "oGE", "oCo", "oMain", "oMainH", "oMainAxis", "oMains", "oMainsDir", "oAttach", "oMaxGap", "oGESize", "oCol"].forEach((id) => $(id).addEventListener("change", schedule));
+["oWallH", "oCenH", "oHighH", "oAisle", "oPerim", "oCross", "oAisleMax", "oPerimMax", "oCrossMax", "oMax", "oOrient", "oKiosk", "oPos", "oGE", "oCo", "oMain", "oMainH", "oMainAxis", "oMains", "oMainsDir", "oAttach", "oMaxGap", "oGESize", "oCol"].forEach((id) => $(id).addEventListener("change", schedule));
 
 function run() {
   if (!dxf) return;
