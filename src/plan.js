@@ -8,6 +8,7 @@
     perim: 1100, perimMax: 1300,   // wall (gondola front) to island
     cross: 1200, crossMax: 1500,   // cross aisle between runs in one row
     spread: true,       // spread rows and stretch run ends so no aisle is left wider than its range
+    wallSideMax: 1500,  // a wall (gondola front) to the side of a center run never wider than this when it can be helped
     main: 2000,         // 주동선 width; 0 = none
     maxGap: 1600,       // no aisle wider than this
     mainH: 14,          // height of runs lining the 주동선
@@ -1244,7 +1245,7 @@
       };
       const GS = { true: gridSpan(true), false: gridSpan(false) };
       for (const r2 of rs) { const gs = GS[r2.hz]; if (gs && r2.v + CEN_D > gs[0] && r2.v < gs[1])  continue; /* rows set by the column bay stay */ const k = (r2.hz ? "h" : "v") + Math.round(r2.v); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r2); }
-      const lim = { wall: [opt.perim, opt.perimMax], run: [opt.aisle, opt.aisleMax], open: [0, Infinity], spine: [0, 0], res: [opt.perim, Infinity] };
+      const lim = { wall: [opt.perim, Math.min(opt.perimMax, opt.wallSideMax || 1500)], run: [opt.aisle, opt.aisleMax], open: [0, Infinity], spine: [0, 0], res: [opt.perim, Infinity] };
       const sideGap = (grp, sg) => {
         let best = null;
         for (const r2 of grp) {
@@ -1293,7 +1294,7 @@
       const v0 = new Map(rs.map((r2) => [r2, r2.v]));
       // a real column grid (3+ free-standing columns on a line, e.g. 스퀘어원) keeps its rows; a lone column does not
       const GS3 = { true: gridSpan(true, 3), false: gridSpan(false, 3) };
-      { const all = new Map(); for (const r2 of rs) { const gs = GS3[r2.hz]; if (gs && r2.v + CEN_D > gs[0] && r2.v < gs[1]) continue; const k = (r2.hz ? "h" : "v") + Math.round(r2.v); if (!all.has(k)) all.set(k, []); all.get(k).push(r2); } spreadPass([...all.values()], true); if (opt.debug) { const mv = rs.filter((r2) => Math.abs(r2.v - v0.get(r2)) > 1).map((r2) => (r2.hz ? 'h' : 'v') + Math.round(v0.get(r2)) + '→' + Math.round(r2.v - v0.get(r2))); console.log('hard moved', mv.length, JSON.stringify([...new Set(mv)].slice(0, 30))); } }
+      { const all = new Map(); for (const r2 of rs) { const gs = GS3[r2.hz]; if (gs && r2.v + CEN_D > gs[0] && r2.v < gs[1]) continue; all.set(all.size, [r2]); /* each run on its own: one part of a row may face a far wall while another part sits under a wall bump */ } spreadPass([...all.values()], true); }
       // ---- along: a run end facing a wall too far away grows toward it (more modules), then slides by
       // widening the cross aisle behind it (up to its high end) ----
       const capU = opt.maxUnits + 1;

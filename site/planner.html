@@ -159,7 +159,7 @@ ul.rules{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
         <li>주동선이 끝나는 안쪽 띠는 그 줄 전체를 주동선 방향으로 같은 길이(최대 칸수 - 1, 기본 7칸)로 세우고, GE 엔드가 모두 입구 쪽(주동선 쪽)을 보게 해요. 띠 앞에는 주동선 폭만큼 통로를 두고, 추가 주동선도 띠 앞에서 끝나요. 기둥 같은 걸림돌이 있으면 그 자리만 비키고, 곤돌라 사이 간격은 그대로 지켜요. 주동선 끝에 작은 걸림돌이 있어도 띠는 옆 줄 기준으로 뒷벽까지 붙여요.</li>
         <li>입구에서 매장 안쪽으로 주동선(기본 2000)을 곧게 비우고, 주동선에 붙은 줄은 1400 집기로 넣어요. 위치가 다르면 '주동선 위치 지정'으로 클릭해서 옮겨요.</li>
         <li>500평 이상은 주동선 2개, 900평 이상은 3개를 자동으로 넣어요('주동선 개수'에서 1~4개로 바꿀 수 있어요). 추가 주동선은 첫 주동선과 나란히 매장 폭을 고르게 나누거나, 교차로 넣을 수 있어요. 나란한 주동선은 두 줄 + 줄 끊는 통로만큼(기둥이 있으면 기둥 두 칸) 떨어뜨려요. 주동선 사이는 같은 길이 줄 2개(가운데 줄 끊는 통로)로 채우고, 양쪽 끝에 모두 GE를 달아요. 위치는 '주동선 위치 지정'에서 차례로 클릭해 옮겨요.</li>
-        <li>통로 폭(곤돌라 사이·벽면~아일랜드·줄 끊는 통로)은 범위로 정해요(기본 1050~1200 · 1100~1300 · 1200~1500, 전부 1000 이상, 최대 간격 이하). 범위만 정하면 그 안의 값은 자동으로 계산해요. 먼저 최소값으로 촘촘히 놓은 뒤, 남는 폭을 줄 사이 통로와 벽 쪽 간격에 고르게 나눠(예: 1115, 1140) 벽면집기와 중앙 곤돌라 사이가 크게 비지 않게 하고, 벽을 향한 줄 끝은 칸을 늘리거나 줄 끊는 통로를 넓혀 벽에 붙여요. 그래도 벽면~아일랜드가 최대값을 넘으면 줄 사이 통로를 최대 간격(기본 1600)까지 넓혀서라도 벽 쪽 간격을 줄여요. 문 앞·입구·계단 비움 자리는 줄을 끌어당기지 않아요. 주동선은 1500~3000이에요.</li>
+        <li>통로 폭(곤돌라 사이·벽면~아일랜드·줄 끊는 통로)은 범위로 정해요(기본 1050~1200 · 1100~1300 · 1200~1500, 전부 1000 이상, 최대 간격 이하). 범위만 정하면 그 안의 값은 자동으로 계산해요. 먼저 최소값으로 촘촘히 놓은 뒤, 남는 폭을 줄 사이 통로와 벽 쪽 간격에 고르게 나눠(예: 1115, 1140) 벽면집기와 중앙 곤돌라 사이가 크게 비지 않게 하고, 벽을 향한 줄 끝은 칸을 늘리거나 줄 끊는 통로를 넓혀 벽에 붙여요. 그래도 벽면~아일랜드가 최대값(넘더라도 1500)을 넘으면 줄 사이 통로를 최대 간격(기본 1600)까지 넓히고, 한 줄 안에서도 벽이 먼 쪽 곤돌라만 따로 벽 쪽으로 밀어서 벽면과 곤돌라 옆면 사이가 1500을 넘지 않게 해요. 문 앞·입구·계단 비움 자리는 줄을 끌어당기지 않아요. 주동선은 1500~3000이에요.</li>
         <li>벽과 중앙 곤돌라 사이는 최소 1000을 띄우고, 벽 쪽으로 향한 아일랜드 끝에는 GE 엔드를 달지 않아요. 벽면 곤돌라가 있는 벽이든, 문 옆이나 유리벽처럼 벽면 곤돌라가 없는 벽이든 똑같아요.</li>
         <li>유리벽(WID·유리·창호 레이어, 문 블록 안의 유리선 포함)도 벽으로 보고 벽면 곤돌라를 붙여요. 자동문 블록이 있으면 그 자리를 입구로 잡아요. 중앙선은 벽으로 보지 않아요.</li>
         <li>입구 앞 2.5m와 다른 문이 열리는 자리는 비워둬요. 문 옆 벽은 문 바로 앞까지 써요.</li>
@@ -192,6 +192,7 @@ window.GFC_STANDALONE=true;
     perim: 1100, perimMax: 1300,   // wall (gondola front) to island
     cross: 1200, crossMax: 1500,   // cross aisle between runs in one row
     spread: true,       // spread rows and stretch run ends so no aisle is left wider than its range
+    wallSideMax: 1500,  // a wall (gondola front) to the side of a center run never wider than this when it can be helped
     main: 2000,         // 주동선 width; 0 = none
     maxGap: 1600,       // no aisle wider than this
     mainH: 14,          // height of runs lining the 주동선
@@ -1428,7 +1429,7 @@ window.GFC_STANDALONE=true;
       };
       const GS = { true: gridSpan(true), false: gridSpan(false) };
       for (const r2 of rs) { const gs = GS[r2.hz]; if (gs && r2.v + CEN_D > gs[0] && r2.v < gs[1])  continue; /* rows set by the column bay stay */ const k = (r2.hz ? "h" : "v") + Math.round(r2.v); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r2); }
-      const lim = { wall: [opt.perim, opt.perimMax], run: [opt.aisle, opt.aisleMax], open: [0, Infinity], spine: [0, 0], res: [opt.perim, Infinity] };
+      const lim = { wall: [opt.perim, Math.min(opt.perimMax, opt.wallSideMax || 1500)], run: [opt.aisle, opt.aisleMax], open: [0, Infinity], spine: [0, 0], res: [opt.perim, Infinity] };
       const sideGap = (grp, sg) => {
         let best = null;
         for (const r2 of grp) {
@@ -1477,7 +1478,7 @@ window.GFC_STANDALONE=true;
       const v0 = new Map(rs.map((r2) => [r2, r2.v]));
       // a real column grid (3+ free-standing columns on a line, e.g. 스퀘어원) keeps its rows; a lone column does not
       const GS3 = { true: gridSpan(true, 3), false: gridSpan(false, 3) };
-      { const all = new Map(); for (const r2 of rs) { const gs = GS3[r2.hz]; if (gs && r2.v + CEN_D > gs[0] && r2.v < gs[1]) continue; const k = (r2.hz ? "h" : "v") + Math.round(r2.v); if (!all.has(k)) all.set(k, []); all.get(k).push(r2); } spreadPass([...all.values()], true); if (opt.debug) { const mv = rs.filter((r2) => Math.abs(r2.v - v0.get(r2)) > 1).map((r2) => (r2.hz ? 'h' : 'v') + Math.round(v0.get(r2)) + '→' + Math.round(r2.v - v0.get(r2))); console.log('hard moved', mv.length, JSON.stringify([...new Set(mv)].slice(0, 30))); } }
+      { const all = new Map(); for (const r2 of rs) { const gs = GS3[r2.hz]; if (gs && r2.v + CEN_D > gs[0] && r2.v < gs[1]) continue; all.set(all.size, [r2]); /* each run on its own: one part of a row may face a far wall while another part sits under a wall bump */ } spreadPass([...all.values()], true); }
       // ---- along: a run end facing a wall too far away grows toward it (more modules), then slides by
       // widening the cross aisle behind it (up to its high end) ----
       const capU = opt.maxUnits + 1;
