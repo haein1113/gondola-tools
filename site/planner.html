@@ -1397,8 +1397,8 @@ window.GFC_STANDALONE=true;
         for (const o of rs) {
           if (self.includes(o)) continue;
           const [x0, y0, x1, y1] = rectOf(o);
-          if (dx) { if (y > y0 && y < y1) { const d = dx > 0 ? x0 - x : x - x1; if (d >= -1 && d < best.d) best = { d: Math.max(0, d), t: "run" }; } }
-          else { if (x > x0 && x < x1) { const d = dy > 0 ? y0 - y : y - y1; if (d >= -1 && d < best.d) best = { d: Math.max(0, d), t: "run" }; } }
+          if (dx) { if (y > y0 && y < y1) { const d = dx > 0 ? x0 - x : x - x1; if (d >= -1 && d < best.d) best = { d: Math.max(0, d), t: "run", o }; } }
+          else { if (x > x0 && x < x1) { const d = dy > 0 ? y0 - y : y - y1; if (d >= -1 && d < best.d) best = { d: Math.max(0, d), t: "run", o }; } }
         }
         for (let s2 = g / 2; s2 < best.d; s2 += g / 2) {
           const i = G.ix(x + dx * s2), j = G.iy(y + dy * s2);
@@ -1452,9 +1452,10 @@ window.GFC_STANDALONE=true;
       };
       const G2 = [...groups.values()];
       const MAXG = Math.max(opt.aisleMax, opt.maxGap || 1600);
+      const pulled = new Set();
       const spreadPass = (GR, hard) => {
       for (let pass = 0; pass < 300; pass++) {
-        let moved = 0;
+        let moved = 0; const pulledBefore = pulled.size;
         for (const grp of GR) {
           const lo = sideGap(grp, -1), hi = sideGap(grp, 1);
           if ((lo.t === "spine" && lo.d < 2 * g) || (hi.t === "spine" && hi.d < 2 * g)) continue; // rows lining the 주동선 stay
@@ -1464,21 +1465,23 @@ window.GFC_STANDALONE=true;
           // a far wall pulls the row toward it, and the opened aisle behind passes the pull on to the next row
           let d = 0; // + moves toward hi
           // second round (hard): a wall gap still over its range may open the aisles past their range, up to 최대 간격
-          if (hard && !(Math.max(eLo, eHi) > 5)) continue;
+          // hard round: a run moves when a wall beside it is too far, or when the run it would move toward has
+          // just moved away (the pull passes down the stack); runs with nothing to fix stay where they are
+          if (hard && !(Math.max(eLo, eHi) > 5) && !((hi.o && pulled.has(hi.o) && eHi > eLo + 10) || (lo.o && pulled.has(lo.o) && eLo > eHi + 10))) continue;
           const capOf = (q) => (q.t === "run" ? lim.run[1] : q.t === "wall" ? (hard ? Infinity : lim.wall[1]) : Infinity); // 곤돌라 사이 최대값은 넘지 않음
           const capHi = capOf(hi) - hi.d, capLo = capOf(lo) - lo.d;
           if (eHi > eLo + 10 && eHi > -Infinity) d = eLo === -Infinity ? (eHi > 0 ? Math.min(eHi, hi.d - lim[hi.t][0]) : 0) : Math.min((eHi - eLo) / 2, hi.d - lim[hi.t][0], Math.max(0, capLo));
           else if (eLo > eHi + 10 && eLo > -Infinity) d = eHi === -Infinity ? (eLo > 0 ? -Math.min(eLo, lo.d - lim[lo.t][0]) : 0) : -Math.min((eLo - eHi) / 2, lo.d - lim[lo.t][0], Math.max(0, capHi));
-          if (Math.abs(d) < 5) continue;
+          if (Math.abs(d) < 5) { if (hard && Math.max(eLo, eHi) > 5) grp.forEach((r2) => pulled.add(r2)); continue; } // blocked by the aisle behind it: ask that row to move first
           d = Math.round(d / 5) * 5;
           for (let tries = 0; tries < 6 && Math.abs(d) >= 5; tries++, d = Math.round(d / 10) * 5) {
             grp.forEach((r2) => (r2.v += d));
             const saved = grp.map((r2) => ({ st: r2.st, runLen: r2.runLen, mods: r2.mods }));
-            if (grp.every((r2) => (fitsA(r2) || trimFit(r2)) && !overlapsRun(r2, grp))) { moved += Math.abs(d); break; }
+            if (grp.every((r2) => (fitsA(r2) || trimFit(r2)) && !overlapsRun(r2, grp))) { moved += Math.abs(d); if (hard) grp.forEach((r2) => pulled.add(r2)); break; }
             grp.forEach((r2, k) => { r2.v -= d; Object.assign(r2, saved[k]); });
           }
         }
-        if (moved < 1) { if (opt.debug) console.log("spread passes", hard ? "hard" : "", pass); break; }
+        if (moved < 1 && pulled.size === pulledBefore) { if (opt.debug) console.log("spread passes", hard ? "hard" : "", pass); break; }
       }
       };
       spreadPass(G2, false);
