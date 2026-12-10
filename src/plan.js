@@ -43,7 +43,7 @@
   const ENTRY_RE = /자동문|입구|entrance|entry|main.?door/i;
   const SKIP_LAYER_RE = /dim|치수|text|글씨|해치|hatch|카테고리|^defpoints$|중앙선/i;
   function extract(dxf) {
-    const segs = [], labels = [];
+    const segs = [], labels = [], evLabels = [];
     const layers = (dxf.tables && dxf.tables.layer && dxf.tables.layer.layers) || {};
     const hidden = (l) => { const L = layers[l]; return L && (L.visible === false || L.frozen); };
     const blocks = dxf.blocks || {};
@@ -91,6 +91,9 @@
         const entry = inhEntry || false;
         const t = e.type;
         curEntry = entry;
+        if ((t === "TEXT" || t === "MTEXT") && /E\s*\/\s*V|엘리베이터|승강기|ELEV|LIFT/i.test(String(e.text || "").replace(/\\[A-Za-z][^;]*;|[{}]/g, ""))) {
+          const p0 = e.startPoint || e.position; if (p0) evLabels.push(xf(p0));
+        }
         if ((t === "TEXT" || t === "MTEXT") && /입\s*구|entrance/i.test(String(e.text || "").replace(/\\[A-Za-z][^;]*;|[{}]/g, "")) && !/출\s*입\s*금지/.test(e.text || "")) {
           const p0 = e.startPoint || e.position; if (p0) labels.push(xf(p0));
         }
@@ -129,6 +132,7 @@
     walk(dxf.entities, id, null, null, 0);
     const out = segs.filter((s) => isFinite(s.x1 + s.y1 + s.x2 + s.y2));
     out.entryLabels = labels.filter((p) => isFinite(p.x + p.y));
+    out.evLabels = evLabels.filter((p) => isFinite(p.x + p.y));
     return out;
   }
 
@@ -401,7 +405,7 @@
       const w = x1 - x0, h = y1 - y0;
       if (Math.max(w, h) <= 1300 && Math.min(w, h) >= 200 && Math.max(w, h) <= 1.5 * Math.min(w, h)) { nIso++; for (const i of list) out[i] = Object.assign({}, out[i], { kind: "column" }); }
     }
-    out.entryLabels = segs.entryLabels;
+    out.entryLabels = segs.entryLabels; out.evLabels = segs.evLabels;
     out.colStats = { symbols: nSym, outlines: nIso };
     return out;
   }
@@ -417,7 +421,7 @@
     const GE_W = opt.geSize === 7 ? 725 : 925, GE_N = opt.geSize === 7 ? 7 : 9;
     let g = opt.grid;
     let segs = opt.segs || extract(dxf);
-    let entryLabels = segs.entryLabels || [];
+    let entryLabels = segs.entryLabels || [], evLabels = segs.evLabels || [];
     if (opt.layerKind) segs = segs.filter((x) => opt.layerKind[x.layer] !== "ignore").map((x) => opt.layerKind[x.layer] && opt.layerKind[x.layer] !== x.kind ? Object.assign({}, x, { kind: opt.layerKind[x.layer] }) : x);
     if (!segs.length) throw new Error("도면에서 선을 찾지 못했어요.");
     segs = dropFrame(segs);
@@ -425,7 +429,7 @@
     let b = bboxSegs(segs);
     let unit = 1;
     if (Math.max(b.x1 - b.x0, b.y1 - b.y0) < 500) { // drawn in meters
-      unit = 1000; entryLabels = entryLabels.map((p) => ({ x: p.x * 1000, y: p.y * 1000 })); segs = segs.map((s) => Object.assign({}, s, { x1: s.x1 * 1000, y1: s.y1 * 1000, x2: s.x2 * 1000, y2: s.y2 * 1000 })); b = bboxSegs(segs);
+      unit = 1000; entryLabels = entryLabels.map((p) => ({ x: p.x * 1000, y: p.y * 1000 })); evLabels = evLabels.map((p) => ({ x: p.x * 1000, y: p.y * 1000 })); segs = segs.map((s) => Object.assign({}, s, { x1: s.x1 * 1000, y1: s.y1 * 1000, x2: s.x2 * 1000, y2: s.y2 * 1000 })); b = bboxSegs(segs);
     }
     segs = markColumns(segs);
     if (!opt.gridFixed && (b.x1 - b.x0) * (b.y1 - b.y0) > 2.5e9) { g = 100; opt.grid = 100; } // big stores: coarser grid keeps it quick
@@ -571,13 +575,16 @@
       return true;
     };
     // entrance + doors clearance
-    markCircle(entrance.x, entrance.y, opt.entranceClear, 2);
+    // an entrance at an elevator (upper floors) keeps only up to 1600 clear in front, like a stair
+    const evEntrance = evLabels.some((p) => Math.hypot(p.x - entrance.x, p.y - entrance.y) < 5000);
+    const FRONT = opt.frontClearMax || 1600;
+    markCircle(entrance.x, entrance.y, evEntrance ? Math.max(0, FRONT - opt.perim) : opt.entranceClear, 2);
     // other doors: keep only the door's own swing area clear (its leaf and arc), so the wall beside it stays usable
     const markRect = (x0, y0, x1, y1, val) => { for (let j = Math.max(0, G.iy(y0)); j <= Math.min(G.H - 1, G.iy(y1)); j++) for (let i = Math.max(0, G.ix(x0)); i <= Math.min(G.W - 1, G.ix(x1)); i++) { const k = j * G.W + i; if (!occ[k]) occ[k] = val; } };
     doors.forEach((d) => { if (entrance.door === d) return; markRect(d.x0 - 100, d.y0 - 100, d.x1 + 100, d.y1 + 100, 2); });
     // stairs: no gondola on a flight or within stairClear of it (wall runs beside it included)
     const stairs = detectStairs(segs);
-    const sc = opt.stairClear == null ? 1200 : opt.stairClear;
+    const sc = opt.stairClear == null ? Math.max(0, FRONT - opt.perim) : opt.stairClear; // stair + clearance + aisle ≤ 1600
     stairs.forEach((r) => markRect(r.x0 - sc, r.y0 - sc, r.x1 + sc, r.y1 + sc, 2));
     if (opt.debug) console.log("stairs", JSON.stringify(stairs.map((r) => [r.x0, r.y0, r.x1, r.y1].map(Math.round))));
 
@@ -972,8 +979,10 @@
     const rowGrid = (hz) => {
       const cg = hz ? colGrid.y : colGrid.x;
       if (!useCols || !cg.bay || !cg.lines.length || opt._noPitch) return null;
-      for (let k = 2; k <= 8; k++) { const a = cg.bay / k - CEN_D; if (a >= opt.aisle - 1 && a <= MAXG) { if (a < 1000) break; return { pitch: cg.bay / k, anchor: cg.lines[0].v }; } }
-      for (let k = 8; k >= 2; k--) { const a = cg.bay / k - CEN_D; if (a >= 1000 && a <= MAXG) return { pitch: cg.bay / k, anchor: cg.lines[0].v }; }
+      // the aisle this gives must sit inside the 곤돌라 사이 range; otherwise rows ignore the columns
+      for (let k = 2; k <= 8; k++) { const a = cg.bay / k - CEN_D; if (a >= opt.aisle - 1 && a <= opt.aisleMax + 1) return { pitch: cg.bay / k, anchor: cg.lines[0].v }; }
+      if (!rowGrid.noted) { rowGrid.noted = true; let best = null; for (let k = 2; k <= 8; k++) { const a = cg.bay / k - CEN_D; if (a >= 1000 && a <= MAXG && (best == null || Math.abs(a - opt.aisleMax) < Math.abs(best - opt.aisleMax))) best = a; }
+        if (best != null) notes.push(`기둥이 ${(cg.bay / 1000).toFixed(1)}m 간격으로 서 있지만, 줄을 기둥에 맞추려면 곤돌라 사이가 ${Math.round(best)}이 되어야 해서 기둥 줄 맞추기를 쓰지 않았어요. 곤돌라 사이 범위에 ${Math.round(best)}을 넣으면 기둥에 맞춰요.`); }
       return null;
     };
     const RG = { true: rowGrid(true), false: rowGrid(false) };
@@ -1272,7 +1281,7 @@
           let d = 0; // + moves toward hi
           // second round (hard): a wall gap still over its range may open the aisles past their range, up to 최대 간격
           if (hard && !(Math.max(eLo, eHi) > 5)) continue;
-          const capOf = (q) => (q.t === "run" ? (hard ? MAXG : lim.run[1]) : q.t === "wall" ? (hard ? Infinity : lim.wall[1]) : Infinity);
+          const capOf = (q) => (q.t === "run" ? lim.run[1] : q.t === "wall" ? (hard ? Infinity : lim.wall[1]) : Infinity); // 곤돌라 사이 최대값은 넘지 않음
           const capHi = capOf(hi) - hi.d, capLo = capOf(lo) - lo.d;
           if (eHi > eLo + 10 && eHi > -Infinity) d = eLo === -Infinity ? (eHi > 0 ? Math.min(eHi, hi.d - lim[hi.t][0]) : 0) : Math.min((eHi - eLo) / 2, hi.d - lim[hi.t][0], Math.max(0, capLo));
           else if (eLo > eHi + 10 && eLo > -Infinity) d = eHi === -Infinity ? (eLo > 0 ? -Math.min(eLo, lo.d - lim[lo.t][0]) : 0) : -Math.min((eLo - eHi) / 2, lo.d - lim[lo.t][0], Math.max(0, capHi));
@@ -1295,6 +1304,10 @@
       // a real column grid (3+ free-standing columns on a line, e.g. 스퀘어원) keeps its rows; a lone column does not
       const GS3 = { true: gridSpan(true, 3), false: gridSpan(false, 3) };
       { const all = new Map(); for (const r2 of rs) { const gs = GS3[r2.hz]; if (gs && r2.v + CEN_D > gs[0] && r2.v < gs[1]) continue; all.set(all.size, [r2]); /* each run on its own: one part of a row may face a far wall while another part sits under a wall bump */ } spreadPass([...all.values()], true); }
+      {
+        let over = 0; for (const r2 of rs) { if (r2.band) continue; for (const sg of [-1, 1]) { const q = sideGap([r2], sg); if (q.t === "wall" && q.d > (opt.wallSideMax || 1500) + 50) { over++; break; } } }
+        if (over) notes.push(`벽면과 중앙 곤돌라 옆면 사이가 ${opt.wallSideMax || 1500}을 넘는 곳이 ${over}곳 남았어요. 곤돌라 사이 최대값 안에서는 더 나눌 공간이 없어요. 곤돌라 사이 최대값을 올리거나, 최소값을 낮춰 줄을 하나 더 넣으면 줄어들어요.`);
+      }
       // ---- along: a run end facing a wall too far away grows toward it (more modules), then slides by
       // widening the cross aisle behind it (up to its high end) ----
       const capU = opt.maxUnits + 1;
