@@ -81,6 +81,14 @@
     function walk(ents, xf, inhLayer, inhKind, depth, inhEntry) {
       for (const e of ents || []) {
         let layer = e.layer === "0" && inhLayer ? inhLayer : e.layer;
+        if ((e.type === "TEXT" || e.type === "MTEXT")) { const t = e.type;
+        if ((t === "TEXT" || t === "MTEXT") && /E\s*\/\s*V|엘리베이터|승강기|ELEV|LIFT/i.test(String(e.text || "").replace(/\\[A-Za-z][^;]*;|[{}]/g, ""))) {
+          const p0 = e.startPoint || e.position; if (p0) evLabels.push(xf(p0));
+        }
+        if ((t === "TEXT" || t === "MTEXT") && /입\s*구|entrance/i.test(String(e.text || "").replace(/\\[A-Za-z][^;]*;|[{}]/g, "")) && !/출\s*입\s*금지/.test(e.text || "")) {
+          const p0 = e.startPoint || e.position; if (p0) labels.push(xf(p0));
+        }
+        }
         if (hidden(e.layer)) continue;
         // the entity's own layer wins: glass and wall lines inside a door block stay glass / wall
         const own = e.layer || "";
@@ -91,12 +99,6 @@
         const entry = inhEntry || false;
         const t = e.type;
         curEntry = entry;
-        if ((t === "TEXT" || t === "MTEXT") && /E\s*\/\s*V|엘리베이터|승강기|ELEV|LIFT/i.test(String(e.text || "").replace(/\\[A-Za-z][^;]*;|[{}]/g, ""))) {
-          const p0 = e.startPoint || e.position; if (p0) evLabels.push(xf(p0));
-        }
-        if ((t === "TEXT" || t === "MTEXT") && /입\s*구|entrance/i.test(String(e.text || "").replace(/\\[A-Za-z][^;]*;|[{}]/g, "")) && !/출\s*입\s*금지/.test(e.text || "")) {
-          const p0 = e.startPoint || e.position; if (p0) labels.push(xf(p0));
-        }
         if (t === "LINE") { const v = e.vertices; if (v && v.length >= 2) poly([xf(v[0]), xf(v[1])], false, layer, kind); }
         else if (t === "LWPOLYLINE" || t === "POLYLINE") {
           if (e.is3dPolygonMesh || e.isPolyfaceMesh) continue;
@@ -532,6 +534,11 @@
       pool.sort((a, b2) => sc(b2) - sc(a));
       if (pool.length) { entrance = { x: pool[0].sp.x, y: pool[0].sp.y, door: pool[0] }; entranceAuto = true; }
     }
+    if (!entrance && evLabels.length) {
+      // upper floors: no street door, customers come up by the elevator — its front is the entrance
+      let best = null; for (const l of evLabels) { const p = nearestS(l.x, l.y, 8000); if (p && (!best || p.d < best.d)) best = p; }
+      if (best) { entrance = { x: best.x, y: best.y, door: null, ev: true }; entranceAuto = true; }
+    }
     if (!entrance) {
       // fallback: S cell closest to window segments, else lowest S cell
       let best = null;
@@ -604,6 +611,16 @@
       const pairs = Math.ceil(K / 2);
       const W = K * KW + Math.max(0, pairs - 1) * PAIRGAP + (K && Pn ? POSGAP : 0) + Pn * POSW + Math.max(0, Pn - 1) * PGAP, D = Math.max(K ? KD : 0, Pn ? POSD : 0), Q = 1500;
       // candidates: box with its back against a wall, as close to the entrance as possible
+      // the 주동선 runs straight in from the entrance: the checkout and its queue stay off that corridor
+      const onSpine = (poly) => {
+        if (!opt.main || entrance.nx == null) return false;
+        const half = opt.main / 2 + 150;
+        for (let t = 0; t <= 10000; t += 250) for (let o = -half; o <= half; o += 250) {
+          const px = entrance.x + entrance.nx * t - entrance.ny * o, py = entrance.y + entrance.ny * t + entrance.nx * o;
+          if (inPoly(px, py, poly)) return true;
+        }
+        return false;
+      };
       const cands = [];
       const R = 16000;
       // real layouts put the checkout on the store side of the entrance (toward the middle), not into the corner
@@ -630,7 +647,7 @@
           const bx = cx + c.fx * off, by = cy + c.fy * off;
           const box = rect(bx, by, c.ux, c.uy, W, D);
           const qbox = rect(bx + c.fx * (D / 2 + Q / 2), by + c.fy * (D / 2 + Q / 2), c.ux, c.uy, W, Q);
-          if (polyFree(box, false) && polyFree(qbox, true)) best = { cx: bx, cy: by, ux: c.ux, uy: c.uy, fx: c.fx, fy: c.fy, W, D, box, qbox, back: rect(bx - c.fx * (D / 2 + (off + 250) / 2), by - c.fy * (D / 2 + (off + 250) / 2), c.ux, c.uy, W, off + 250) };
+          if (polyFree(box, false) && polyFree(qbox, true) && !onSpine(box) && !onSpine(qbox)) best = { cx: bx, cy: by, ux: c.ux, uy: c.uy, fx: c.fx, fy: c.fy, W, D, box, qbox, back: rect(bx - c.fx * (D / 2 + (off + 250) / 2), by - c.fy * (D / 2 + (off + 250) / 2), c.ux, c.uy, W, off + 250) };
         }
         if (best) break;
       }
@@ -1268,15 +1285,17 @@
       };
       const G2 = [...groups.values()];
       const MAXG = Math.max(opt.aisleMax, opt.maxGap || 1600);
-      const pulled = new Set();
+      const pulled = new Set(), pulledE = new Map();
       const spreadPass = (GR, hard) => {
-      for (let pass = 0; pass < 300; pass++) {
+      for (let pass = 0; pass < (hard ? 120 : 300); pass++) {
         let moved = 0; const pulledBefore = pulled.size;
         for (const grp of GR) {
           const lo = sideGap(grp, -1), hi = sideGap(grp, 1);
           if ((lo.t === "spine" && lo.d < 2 * g) || (hi.t === "spine" && hi.d < 2 * g)) continue; // rows lining the 주동선 stay
-          const ex = (q) => (q.t === "open" || q.t === "spine" || q.t === "res" ? -Infinity : q.d - lim[q.t][1]);
-          const eLo = ex(lo), eHi = ex(hi);
+          // hard round: a row blocked by a far wall passes how much it is still short (its excess) to the row
+          // behind it, so the whole stack shares the extra width instead of leaving it at one wall
+          const ex = (q, side) => (q.t === "open" || q.t === "spine" || q.t === "res" ? -Infinity : q.t === "run" && hard && q.o && pulledE.has(q.o) && pulledE.get(q.o).dir === side ? Math.max(q.d - lim.run[1], pulledE.get(q.o).e - 1) : q.d - lim[q.t][1]);
+          const eLo = ex(lo, -1), eHi = ex(hi, 1);
           // balance the two sides' excess over their range (a negative excess is room left in the range):
           // a far wall pulls the row toward it, and the opened aisle behind passes the pull on to the next row
           let d = 0; // + moves toward hi
@@ -1288,7 +1307,12 @@
           const capHi = capOf(hi) - hi.d, capLo = capOf(lo) - lo.d;
           if (eHi > eLo + 10 && eHi > -Infinity) d = eLo === -Infinity ? (eHi > 0 ? Math.min(eHi, hi.d - lim[hi.t][0]) : 0) : Math.min((eHi - eLo) / 2, hi.d - lim[hi.t][0], Math.max(0, capLo));
           else if (eLo > eHi + 10 && eLo > -Infinity) d = eHi === -Infinity ? (eLo > 0 ? -Math.min(eLo, lo.d - lim[lo.t][0]) : 0) : -Math.min((eLo - eHi) / 2, lo.d - lim[lo.t][0], Math.max(0, capHi));
-          if (Math.abs(d) < 5) { if (hard && Math.max(eLo, eHi) > 5) grp.forEach((r2) => pulled.add(r2)); continue; } // blocked by the aisle behind it: ask that row to move first
+          if (hard) {
+            const want = eHi > eLo ? (eLo === -Infinity ? eHi : (eHi - eLo) / 2) : (eHi === -Infinity ? eLo : (eLo - eHi) / 2);
+            if (Math.max(eLo, eHi) > 5 && Math.abs(d) < want - 5) grp.forEach((r2) => { pulled.add(r2); pulledE.set(r2, { e: Math.max(eLo, eHi), dir: eHi > eLo ? 1 : -1 }); }); // held back by the aisle behind
+            else grp.forEach((r2) => pulledE.delete(r2));
+          }
+          if (Math.abs(d) < 5) continue; // blocked by the aisle behind it: ask that row to move first
           d = Math.round(d / 5) * 5;
           for (let tries = 0; tries < 6 && Math.abs(d) >= 5; tries++, d = Math.round(d / 10) * 5) {
             grp.forEach((r2) => (r2.v += d));
