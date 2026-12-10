@@ -307,6 +307,51 @@
   // columns drawn as plain lines: (1) a small closed outline standing alone, (2) a small box with the column
   // symbol (+ or X) inside — also when the box is built into a wall (pilaster). Columns block fixtures but never
   // take wall gondolas.
+  // stairs: a flight is drawn as 5+ parallel treads of equal reach, 200~360 apart (or on a STAIR/계단 layer).
+  // Returns the flights' rectangles; nothing is placed on or next to them
+  function detectStairs(segs) {
+    const out = [];
+    const ax = segs.filter((s) => s.kind === "wall" && (Math.abs(s.x1 - s.x2) < 20 || Math.abs(s.y1 - s.y2) < 20)).map((s) => {
+      const vert = Math.abs(s.x1 - s.x2) < 20, p = vert ? (s.x1 + s.x2) / 2 : (s.y1 + s.y2) / 2;
+      const a0 = vert ? Math.min(s.y1, s.y2) : Math.min(s.x1, s.x2), a1 = vert ? Math.max(s.y1, s.y2) : Math.max(s.x1, s.x2);
+      return { vert, p, a0, a1, len: a1 - a0 };
+    }).filter((t) => t.len >= 600 && t.len <= 4000);
+    for (const end of ["a0", "a1"]) {
+      const groups = new Map();
+      for (const t of ax) { const k = (t.vert ? "v" : "h") + Math.round(t[end] / 60); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(t); }
+      for (const g0 of groups.values()) {
+        if (g0.length < 5) continue;
+        g0.sort((a, b) => a.p - b.p);
+        const g1 = []; for (const t of g0) { if (g1.length && t.p - g1[g1.length - 1].p < 60) continue; g1.push(t); }
+        let st = 0;
+        for (let i = 1; i <= g1.length; i++) {
+          const gap = i < g1.length ? g1[i].p - g1[i - 1].p : 0;
+          const ok = i < g1.length && gap >= 200 && gap <= 360 && (i - st < 2 || Math.abs(gap - (g1[st + 1].p - g1[st].p)) < 40);
+          if (ok) continue;
+          const n = i - st;
+          if (n >= 5 && n <= 25) {
+            const run = g1.slice(st, i), p0 = run[0].p, p1 = run[n - 1].p, a0 = Math.min(...run.map((t) => t.a0)), a1 = Math.max(...run.map((t) => t.a1));
+            out.push(run[0].vert ? { x0: p0, x1: p1, y0: a0, y1: a1 } : { x0: a0, x1: a1, y0: p0, y1: p1 });
+          }
+          st = i;
+        }
+      }
+    }
+    const named = segs.filter((s) => /stair|계단|^str$|-str|str-/i.test(s.layer || ""));
+    for (const s of named) out.push({ x0: Math.min(s.x1, s.x2), x1: Math.max(s.x1, s.x2), y0: Math.min(s.y1, s.y2), y1: Math.max(s.y1, s.y2) });
+    // merge flights that touch or overlap (two flights and a landing are one stair)
+    let merged = true;
+    while (merged) {
+      merged = false;
+      for (let i = 0; i < out.length && !merged; i++) for (let j = i + 1; j < out.length; j++) {
+        const a = out[i], b = out[j];
+        if (a.x0 - 800 <= b.x1 && b.x0 - 800 <= a.x1 && a.y0 - 800 <= b.y1 && b.y0 - 800 <= a.y1) {
+          out[i] = { x0: Math.min(a.x0, b.x0), x1: Math.max(a.x1, b.x1), y0: Math.min(a.y0, b.y0), y1: Math.max(a.y1, b.y1) }; out.splice(j, 1); merged = true; break;
+        }
+      }
+    }
+    return out.filter((r) => (r.x1 - r.x0) < 12000 && (r.y1 - r.y0) < 12000);
+  }
   function markColumns(segs) {
     const isW = (q) => q.kind === "wall" || q.kind === "window";
     const len = (q) => Math.hypot(q.x2 - q.x1, q.y2 - q.y1);
@@ -529,6 +574,11 @@
     // other doors: keep only the door's own swing area clear (its leaf and arc), so the wall beside it stays usable
     const markRect = (x0, y0, x1, y1, val) => { for (let j = Math.max(0, G.iy(y0)); j <= Math.min(G.H - 1, G.iy(y1)); j++) for (let i = Math.max(0, G.ix(x0)); i <= Math.min(G.W - 1, G.ix(x1)); i++) { const k = j * G.W + i; if (!occ[k]) occ[k] = val; } };
     doors.forEach((d) => { if (entrance.door === d) return; markRect(d.x0 - 100, d.y0 - 100, d.x1 + 100, d.y1 + 100, 2); });
+    // stairs: no gondola on a flight or within stairClear of it (wall runs beside it included)
+    const stairs = detectStairs(segs);
+    const sc = opt.stairClear == null ? 1200 : opt.stairClear;
+    stairs.forEach((r) => markRect(r.x0 - sc, r.y0 - sc, r.x1 + sc, r.y1 + sc, 2));
+    if (opt.debug) console.log("stairs", JSON.stringify(stairs.map((r) => [r.x0, r.y0, r.x1, r.y1].map(Math.round))));
 
     const units = [], mukt = [], notes = [];
     const rect = (cx, cy, ux, uy, w, d) => { const vx = -uy, vy = ux; return [
@@ -1160,7 +1210,7 @@
           const i = G.ix(x + dx * s2), j = G.iy(y + dy * s2);
           if (i < 0 || j < 0 || i >= G.W || j >= G.H) return { d: s2, t: "open" };
           const k = j * G.W + i;
-          if (B[k]) return { d: s2, t: "wall" };
+          if (B[k]) return { d: s2, t: occ[k] === 2 ? "res" : "wall" }; // a door swing / entrance / stair clearance does not pull rows
           if (SP[k]) return { d: s2, t: "spine" };
         }
         return best;
@@ -1185,16 +1235,16 @@
       // rows are tied to the column bay only between free-standing column lines; columns built into a wall
       // (pilasters) don't hold the rows next to that wall, which may then spread toward it
       const freeCol = (c) => { const r = Math.max(c.x1 - c.x0, c.y1 - c.y0) / 2 + 700; return [[r, 0], [-r, 0], [0, r], [0, -r]].every(([dx, dy]) => { const i = G.ix(c.cx + dx), j = G.iy(c.cy + dy); return i >= 0 && j >= 0 && i < G.W && j < G.H && S[j * G.W + i] && !B[j * G.W + i]; }); };
-      const gridSpan = (hz) => {
+      const gridSpan = (hz, minFree = 1) => {
         const cg = hz ? colGrid.y : colGrid.x; if (!RG[hz] || !cg.lines.length) return null;
         const key = hz ? "cy" : "cx";
-        const vs = cg.lines.filter((l) => colGrid.cols.some((c) => Math.abs(c[key] - l.v) < 500 && freeCol(c))).map((l) => l.v);
+        const vs = cg.lines.filter((l) => colGrid.cols.filter((c) => Math.abs(c[key] - l.v) < 500 && freeCol(c)).length >= minFree).map((l) => l.v);
         if (!vs.length) return [Infinity, -Infinity];
         return [Math.min(...vs) - CEN_D, Math.max(...vs) + CEN_D];
       };
       const GS = { true: gridSpan(true), false: gridSpan(false) };
       for (const r2 of rs) { const gs = GS[r2.hz]; if (gs && r2.v + CEN_D > gs[0] && r2.v < gs[1])  continue; /* rows set by the column bay stay */ const k = (r2.hz ? "h" : "v") + Math.round(r2.v); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r2); }
-      const lim = { wall: [opt.perim, opt.perimMax], run: [opt.aisle, opt.aisleMax], open: [0, Infinity], spine: [0, 0] };
+      const lim = { wall: [opt.perim, opt.perimMax], run: [opt.aisle, opt.aisleMax], open: [0, Infinity], spine: [0, 0], res: [opt.perim, Infinity] };
       const sideGap = (grp, sg) => {
         let best = null;
         for (const r2 of grp) {
@@ -1207,17 +1257,22 @@
         return best || { d: 8000, t: "open" };
       };
       const G2 = [...groups.values()];
+      const MAXG = Math.max(opt.aisleMax, opt.maxGap || 1600);
+      const spreadPass = (GR, hard) => {
       for (let pass = 0; pass < 300; pass++) {
         let moved = 0;
-        for (const grp of G2) {
+        for (const grp of GR) {
           const lo = sideGap(grp, -1), hi = sideGap(grp, 1);
           if ((lo.t === "spine" && lo.d < 2 * g) || (hi.t === "spine" && hi.d < 2 * g)) continue; // rows lining the 주동선 stay
-          const ex = (q) => (q.t === "open" || q.t === "spine" ? -Infinity : q.d - lim[q.t][1]);
+          const ex = (q) => (q.t === "open" || q.t === "spine" || q.t === "res" ? -Infinity : q.d - lim[q.t][1]);
           const eLo = ex(lo), eHi = ex(hi);
           // balance the two sides' excess over their range (a negative excess is room left in the range):
           // a far wall pulls the row toward it, and the opened aisle behind passes the pull on to the next row
           let d = 0; // + moves toward hi
-          const capHi = hi.t === "run" || hi.t === "wall" ? lim[hi.t][1] - hi.d : Infinity, capLo = lo.t === "run" || lo.t === "wall" ? lim[lo.t][1] - lo.d : Infinity;
+          // second round (hard): a wall gap still over its range may open the aisles past their range, up to 최대 간격
+          if (hard && !(Math.max(eLo, eHi) > 5)) continue;
+          const capOf = (q) => (q.t === "run" ? (hard ? MAXG : lim.run[1]) : q.t === "wall" ? (hard ? Infinity : lim.wall[1]) : Infinity);
+          const capHi = capOf(hi) - hi.d, capLo = capOf(lo) - lo.d;
           if (eHi > eLo + 10 && eHi > -Infinity) d = eLo === -Infinity ? (eHi > 0 ? Math.min(eHi, hi.d - lim[hi.t][0]) : 0) : Math.min((eHi - eLo) / 2, hi.d - lim[hi.t][0], Math.max(0, capLo));
           else if (eLo > eHi + 10 && eLo > -Infinity) d = eHi === -Infinity ? (eLo > 0 ? -Math.min(eLo, lo.d - lim[lo.t][0]) : 0) : -Math.min((eLo - eHi) / 2, lo.d - lim[lo.t][0], Math.max(0, capHi));
           if (Math.abs(d) < 5) continue;
@@ -1229,8 +1284,16 @@
             grp.forEach((r2, k) => { r2.v -= d; Object.assign(r2, saved[k]); });
           }
         }
-        if (moved < 1) { if (opt.debug) console.log("spread passes", pass); break; }
+        if (moved < 1) { if (opt.debug) console.log("spread passes", hard ? "hard" : "", pass); break; }
       }
+      };
+      spreadPass(G2, false);
+      // rows tied to the column bay also move when a wall gap is left over its range (the row through the
+      // columns may then stand beside them); all rows may open their aisles up to 최대 간격 for it
+      const v0 = new Map(rs.map((r2) => [r2, r2.v]));
+      // a real column grid (3+ free-standing columns on a line, e.g. 스퀘어원) keeps its rows; a lone column does not
+      const GS3 = { true: gridSpan(true, 3), false: gridSpan(false, 3) };
+      { const all = new Map(); for (const r2 of rs) { const gs = GS3[r2.hz]; if (gs && r2.v + CEN_D > gs[0] && r2.v < gs[1]) continue; const k = (r2.hz ? "h" : "v") + Math.round(r2.v); if (!all.has(k)) all.set(k, []); all.get(k).push(r2); } spreadPass([...all.values()], true); if (opt.debug) { const mv = rs.filter((r2) => Math.abs(r2.v - v0.get(r2)) > 1).map((r2) => (r2.hz ? 'h' : 'v') + Math.round(v0.get(r2)) + '→' + Math.round(r2.v - v0.get(r2))); console.log('hard moved', mv.length, JSON.stringify([...new Set(mv)].slice(0, 30))); } }
       // ---- along: a run end facing a wall too far away grows toward it (more modules), then slides by
       // widening the cross aisle behind it (up to its high end) ----
       const capU = opt.maxUnits + 1;
