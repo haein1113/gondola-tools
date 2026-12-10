@@ -153,6 +153,19 @@
     }
     return segs;
   }
+  // lines far away from the drawing (a door block inserted kilometres off, a stray copy) would blow the grid
+  // up: keep what lies within 5 drawing-sizes of the middle of the drawing
+  function dropStrays(segs) {
+    if (segs.length < 50) return segs;
+    const xs = [], ys = [];
+    segs.forEach((s) => { xs.push((s.x1 + s.x2) / 2); ys.push((s.y1 + s.y2) / 2); });
+    xs.sort((a, b) => a - b); ys.sort((a, b) => a - b);
+    const q = (a, p) => a[Math.min(a.length - 1, Math.floor(a.length * p))];
+    const mx = q(xs, 0.5), my = q(ys, 0.5);
+    const D = Math.max(q(xs, 0.9) - q(xs, 0.1), q(ys, 0.9) - q(ys, 0.1), 1e-6) * 5;
+    const keep = segs.filter((s) => Math.max(Math.abs(s.x1 - mx), Math.abs(s.x2 - mx)) <= D && Math.max(Math.abs(s.y1 - my), Math.abs(s.y2 - my)) <= D);
+    return keep.length > segs.length * 0.8 ? keep : segs;
+  }
   function bboxSegs(segs) {
     if (!segs.length) return null;
     // robust bbox: ignore far outliers (2nd/98th percentile then pad)
@@ -362,6 +375,7 @@
     if (opt.layerKind) segs = segs.filter((x) => opt.layerKind[x.layer] !== "ignore").map((x) => opt.layerKind[x.layer] && opt.layerKind[x.layer] !== x.kind ? Object.assign({}, x, { kind: opt.layerKind[x.layer] }) : x);
     if (!segs.length) throw new Error("도면에서 선을 찾지 못했어요.");
     segs = dropFrame(segs);
+    segs = dropStrays(segs);
     let b = bboxSegs(segs);
     let unit = 1;
     if (Math.max(b.x1 - b.x0, b.y1 - b.y0) < 500) { // drawn in meters
@@ -1217,7 +1231,6 @@
         }
         if (moved < 1) { if (opt.debug) console.log("spread passes", pass); break; }
       }
-      if (opt.debug) for (const grp of G2) { const lo = sideGap(grp, -1), hi = sideGap(grp, 1); console.log("grp2", grp[0].hz ? "h" : "v", Math.round(grp[0].v), grp.length, "lo", lo.t, Math.round(lo.d), "hi", hi.t, Math.round(hi.d)); }
       // ---- along: a run end facing a wall too far away grows toward it (more modules), then slides by
       // widening the cross aisle behind it (up to its high end) ----
       const capU = opt.maxUnits + 1;
