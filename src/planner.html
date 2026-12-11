@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>곤돌라 자동 배치</title>
+<meta name="claude:search" content="매장 빈 도면(DXF)을 올리면 계산대와 벽면·중앙 곤돌라를 회사 배치 기준대로 자동으로 놓아 주는 도구입니다. 도면 위에 배치안이 그려지고, 통로 폭·높이·주동선 같은 기준을 바꿔 다시 배치한 뒤 DXF로 내려받습니다. 매장 레이아웃, 집기 배치, 플래노그램 초안 도구라고도 부릅니다.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
@@ -40,6 +41,9 @@ button:disabled{opacity:.45;cursor:default}
 .tools{position:absolute;top:12px;left:12px;z-index:2;display:flex;gap:8px;flex-wrap:wrap}
 .tools button{min-height:38px;padding:0 12px;font-size:14px;background:var(--paper)}
 .tools button.on{background:var(--ink);color:var(--paper)}
+.plist{position:absolute;top:60px;right:12px;z-index:2;background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font-size:13px;display:grid;gap:4px}
+.plist label{display:flex;align-items:center;gap:6px;cursor:pointer}.plist button{min-height:26px;padding:0 8px;font-size:12px;background:var(--paper)}
+.plist .row{display:flex;align-items:center;gap:8px;justify-content:space-between}
 .hint{position:absolute;bottom:12px;left:12px;z-index:2;font-size:13px;background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:4px 10px;color:var(--mute)}
 .tb{display:grid;align-content:start}
 .tb>div{padding:14px 16px;border-bottom:1px solid var(--line)}
@@ -93,8 +97,10 @@ ul.rules{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
         <button id="mEnt" aria-pressed="false">입구 다시 지정</button>
         <button id="mFloor" aria-pressed="false">매장 영역 다시 지정</button>
         <button id="mMain" aria-pressed="false">주동선 위치 지정</button>
+        <button id="mDraw" aria-pressed="false">주동선 그리기</button>
         <button id="mFit">전체 보기</button>
       </div>
+      <div class="plist hidden" id="plist"></div>
       <div class="hint hidden" id="hint"></div>
       <div class="empty" id="planEmpty">DXF를 올리면 여기에 배치안이 그려져요.<br>입구나 매장 영역을 잘못 잡으면 위 버튼을 누르고 도면을 클릭해서 바꿀 수 있어요.</div>
     </div>
@@ -127,13 +133,13 @@ ul.rules{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
         <label class="f">벽면 높이<select id="oWallH"><option value="18">1800</option><option value="19">1900</option><option value="20">2000</option><option value="21">2100</option><option value="22">2200</option><option value="23">2300</option><option value="24">2400</option><option value="25">2500</option><option value="26" selected>2600</option></select></label>
         <label class="f">중앙 높이<select id="oCenH"><option value="13">1300</option><option value="14">1400</option><option value="15" selected>1500</option><option value="16">1600</option><option value="17">1700</option></select></label><label class="f">벽면집기 옆 중앙 높이<select id="oHighH"><option value="13">1300</option><option value="14">1400</option><option value="15">1500</option><option value="16">1600</option><option value="17" selected>1700</option></select></label>
         <label class="f">최대 간격 (mm)<input type="number" id="oMaxGap" value="1600" min="1000" max="4000" step="10"></label>
-        <label class="f">주동선 폭 (1500~3000)<input type="number" id="oMain" value="2000" min="1500" max="3000" step="10"></label>
+        <label class="f">주동선 폭 (1200~1600)<input type="number" id="oMain" value="1500" min="1200" max="1600" step="10"></label>
         <label class="f">주동선 옆 높이<select id="oMainH"><option value="13">1300</option><option value="14" selected>1400</option><option value="15">1500</option><option value="16">1600</option><option value="17">1700</option></select></label>
         <label class="f">주동선 개수<select id="oMains"><option value="auto" selected>자동 (500평↑ 2개, 900평↑ 3개)</option><option value="1">1개</option><option value="2">2개</option><option value="3">3개</option><option value="4">4개</option></select></label>
         <label class="f">추가 주동선 방향<select id="oMainsDir"><option value="par" selected>첫 주동선과 나란히</option><option value="cross">첫 주동선과 교차</option></select></label>
         <label class="f">주동선 방향<select id="oMainAxis"><option value="auto">입구 기준 자동</option><option value="y">세로</option><option value="x">가로</option></select></label>
         <label class="f">곤돌라 사이 (최소~최대)<span class="rng"><input type="number" id="oAisle" value="1050" min="1000" max="1600" step="50"><i>~</i><input type="number" id="oAisleMax" value="1200" min="1000" max="1600" step="50"></span></label>
-        <label class="f">벽면~아일랜드 (최소~최대)<span class="rng"><input type="number" id="oPerim" value="1100" min="1000" max="1600" step="50"><i>~</i><input type="number" id="oPerimMax" value="1300" min="1000" max="1600" step="50"></span></label>
+        <label class="f">벽면~아일랜드 (최소~최대)<span class="rng"><input type="number" id="oPerim" value="1400" min="1400" max="2600" step="50"><i>~</i><input type="number" id="oPerimMax" value="1600" min="1400" max="2600" step="50"></span></label>
         <label class="f">줄 끊는 통로 (최소~최대)<span class="rng"><input type="number" id="oCross" value="1200" min="1000" max="1600" step="50"><i>~</i><input type="number" id="oCrossMax" value="1500" min="1000" max="1600" step="50"></span></label>
         <label class="f">한 줄 최대 칸수<input type="number" id="oMax" value="8" min="2" max="15" step="1"></label>
         <label class="f">중앙 방향<select id="oOrient"><option value="mix" selected>구역별로 섞기 (면수 많은 쪽)</option><option value="auto">한 방향 (면수 많은 쪽)</option><option value="h">가로만</option><option value="v">세로만</option></select></label>
@@ -154,12 +160,14 @@ ul.rules{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
         <li>주동선에 붙지 않으면서 벽면집기 가까이(벽면~아일랜드 간격 + 300 안)에 있는 중앙 곤돌라는 높은 집기(기본 1700)로 넣어요. 주동선 끝 띠의 곤돌라는 주동선과 가까워도 벽면집기 근처라서 1700이에요. 주동선 옆은 1400, 나머지는 중앙 높이(기본 1500)예요.</li>
         <li>주동선에 닿는 중앙 줄은 주동선 쪽 끝에 반드시 GE 엔드를 달고, 곤돌라를 3칸 이상 넣어요. 3칸이 안 들어가는 자리는 비워요.</li>
         <li>주동선 바로 옆 줄은 짧게, 벽 쪽으로 갈수록 길게 놓아요. 주동선에서 벽면집기까지 한 줄(최대 칸수)로 들어가면 한 줄로 잇고, 이 줄은 벽면집기 옆이라 높은 집기(1700)예요.</li>
+        <li>독립 기둥이 곤돌라 줄 안에 서도 돼요. 줄은 기둥 앞에서 GE 엔드나 통로 없이 딱 붙어 끊기고, 기둥 너머에서 다시 붙어 이어져요. 그래서 그 줄은 옆 줄과 길이가 조금 다를 수 있어요.</li>
         <li>계단(디딤판 선이 일정 간격으로 5개 이상 반복되거나 STAIR·계단 레이어)에는 곤돌라를 놓지 않고, 계단 앞은 곤돌라까지 최대 1600만 비워요. 입구가 엘리베이터 앞(E/V·엘리베이터·승강기 글자 근처)이면 그 앞도 1600까지만 비워요. 출입문이 없는 위층 도면은 엘리베이터 앞을 입구로 잡아요.</li>
         <li>기둥이 일정 간격(예: 9000)으로 서 있으면 줄 간격을 기둥 간격에 맞춰요(9000이면 4줄, 통로 약 1360). 몇 줄마다 한 줄은 기둥 선을 지나가고, 그 줄은 기둥에서 끊어요. 주동선도 기둥 선 바로 옆에 붙여요. '기둥 줄에 맞추기'를 끄면 예전처럼 곤돌라 사이 간격대로 놓아요. 기둥에 맞춘 통로 폭이 곤돌라 사이 범위를 벗어나면 기둥에 맞추지 않고 화면에 필요한 값을 알려줘요.</li>
         <li>주동선이 끝나는 안쪽 띠는 그 줄 전체를 주동선 방향으로 같은 길이(최대 칸수 - 1, 기본 7칸)로 세우고, GE 엔드가 모두 입구 쪽(주동선 쪽)을 보게 해요. 띠 앞에는 주동선 폭만큼 통로를 두고, 추가 주동선도 띠 앞에서 끝나요. 기둥 같은 걸림돌이 있으면 그 자리만 비키고, 곤돌라 사이 간격은 그대로 지켜요. 주동선 끝에 작은 걸림돌이 있어도 띠는 옆 줄 기준으로 뒷벽까지 붙여요.</li>
-        <li>입구에서 매장 안쪽으로 주동선(기본 2000)을 곧게 비우고, 주동선에 붙은 줄은 1400 집기로 넣어요. 위치가 다르면 '주동선 위치 지정'으로 클릭해서 옮겨요.</li>
+        <li>'주동선 그리기'로 펜툴처럼 주동선을 직접 그릴 수 있어요. 클릭마다 꺾이는 점이 생기고(가로·세로), 기존 주동선 위에서 시작하면 가지가 돼요. 그린 길이만큼만 비우고, 첫 선(몸통)이 한 직선이면 그 끝에 띠를 넣어요. 띠는 끝마다 켜고 끌 수 있고, 몸통 끝에서 좌우로 그린 가지가 띠 앞 통로가 돼요.</li>
+        <li>입구에서 매장 안쪽으로 주동선(기본 1500)을 곧게 비우고, 주동선에 붙은 줄은 1400 집기로 넣어요. 위치가 다르면 '주동선 위치 지정'으로 클릭해서 옮겨요.</li>
         <li>500평 이상은 주동선 2개, 900평 이상은 3개를 자동으로 넣어요('주동선 개수'에서 1~4개로 바꿀 수 있어요). 추가 주동선은 첫 주동선과 나란히 매장 폭을 고르게 나누거나, 교차로 넣을 수 있어요. 나란한 주동선은 두 줄 + 줄 끊는 통로만큼(기둥이 있으면 기둥 두 칸) 떨어뜨려요. 주동선 사이는 같은 길이 줄 2개(가운데 줄 끊는 통로)로 채우고, 양쪽 끝에 모두 GE를 달아요. 위치는 '주동선 위치 지정'에서 차례로 클릭해 옮겨요.</li>
-        <li>통로 폭(곤돌라 사이·벽면~아일랜드·줄 끊는 통로)은 범위로 정해요(기본 1050~1200 · 1100~1300 · 1200~1500, 전부 1000 이상, 최대 간격 이하). 범위만 정하면 그 안의 값은 자동으로 계산해요. 먼저 최소값으로 촘촘히 놓은 뒤, 남는 폭을 줄 사이 통로와 벽 쪽 간격에 고르게 나눠(예: 1115, 1140) 벽면집기와 중앙 곤돌라 사이가 크게 비지 않게 하고, 벽을 향한 줄 끝은 칸을 늘리거나 줄 끊는 통로를 넓혀 벽에 붙여요. 그래도 벽면과 곤돌라 옆면 사이가 1500을 넘으면 한 줄 안에서도 벽이 먼 쪽 곤돌라만 따로 벽 쪽으로 밀어요. 곤돌라 사이는 최대값을 넘기지 않아서, 공간이 모자라면 1500을 넘는 곳이 남고 화면에 알려줘요. 문 앞·입구·계단 비움 자리는 줄을 끌어당기지 않아요. 주동선은 1500~3000이에요.</li>
+        <li>통로 폭(곤돌라 사이·벽면~아일랜드·줄 끊는 통로)은 범위로 정해요(기본 1050~1200 · 1400~1600 · 1200~1500. 곤돌라 사이·줄 끊는 통로는 1000 이상·최대 간격 이하, 벽면~아일랜드는 1400~2600 사이에서 정해요). 범위만 정하면 그 안의 값은 자동으로 계산해요. 먼저 최소값으로 촘촘히 놓은 뒤, 남는 폭을 줄 사이 통로와 벽 쪽 간격에 고르게 나눠(예: 1115, 1140) 벽면집기와 중앙 곤돌라 사이가 크게 비지 않게 하고, 벽을 향한 줄 끝은 칸을 늘리거나 줄 끊는 통로를 넓혀 벽에 붙여요. 그래도 벽면과 곤돌라 옆면 사이가 1500을 넘으면 한 줄 안에서도 벽이 먼 쪽 곤돌라만 따로 벽 쪽으로 밀어요. 곤돌라 사이는 최대값을 넘기지 않아서, 공간이 모자라면 1500을 넘는 곳이 남고 화면에 알려줘요. 문 앞·입구·계단 비움 자리는 줄을 끌어당기지 않아요. 주동선은 1200~1600이에요(기본 1500).</li>
         <li>벽과 중앙 곤돌라 사이는 최소 1000을 띄우고, 벽 쪽으로 향한 아일랜드 끝에는 GE 엔드를 달지 않아요. 벽면 곤돌라가 있는 벽이든, 문 옆이나 유리벽처럼 벽면 곤돌라가 없는 벽이든 똑같아요.</li>
         <li>유리벽(WID·유리·창호 레이어, 문 블록 안의 유리선 포함)도 벽으로 보고 벽면 곤돌라를 붙여요. 자동문 블록이 있으면 그 자리를 입구로 잡아요. 중앙선은 벽으로 보지 않아요.</li>
         <li>입구 앞 2.5m와 다른 문이 열리는 자리는 비워둬요. 문 옆 벽은 문 바로 앞까지 써요.</li>
@@ -189,6 +197,7 @@ const STANDALONE = !!window.GFC_STANDALONE;
 let plainDL = false;
 let downloads = null, dxf = null, origBytes = null, baseSegs = null, res = null, fileName = "", mode = null;
 let entranceOverride = null, floorOverride = null, mainOverride = null, extraMains = [], mainClick = 0;
+let paths = [], curPath = null, hoverPt = null; // 주동선 drawn with the pen tool: [{pts:[{x,y}], band:null|true|false}]
 const layerKind = {};
 const KIND_LABEL = { wall: "벽·장애물", door: "문", window: "창·유리", ignore: "무시" };
 const unesc = (s) => String(s || "").replace(/\\U\+([0-9A-Fa-f]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
@@ -224,7 +233,7 @@ async function load(file) {
     await new Promise((r) => setTimeout(r, 20));
     dxf = new DxfParser().parseSync(txt);
     baseSegs = GPlan.extract(dxf);
-    entranceOverride = null; floorOverride = null; mainOverride = null; extraMains = []; mainClick = 0;
+    entranceOverride = null; floorOverride = null; mainOverride = null; extraMains = []; mainClick = 0; paths = []; curPath = null;
     for (const k of Object.keys(layerKind)) delete layerKind[k];
     renderLayers();
     view = null;
@@ -241,12 +250,12 @@ function opts() {
   return {
     segs: baseSegs, layerKind: lk,
     wallH: +$("oWallH").value, centerH: +$("oCenH").value, highH: +$("oHighH").value,
-    aisle: num("oAisle", 1050), perim: num("oPerim", 1100), cross: num("oCross", 1200),
-    aisleMax: num("oAisleMax", 1200), perimMax: num("oPerimMax", 1300), crossMax: num("oCrossMax", 1500),
+    aisle: num("oAisle", 1050), perim: num("oPerim", 1400), cross: num("oCross", 1200),
+    aisleMax: num("oAisleMax", 1200), perimMax: num("oPerimMax", 1600), crossMax: num("oCrossMax", 1500),
     maxUnits: Math.max(2, Math.min(15, Math.round(num("oMax", 6)))), orient: $("oOrient").value,
     kiosks: $("oKiosk").value === "auto" ? "auto" : +$("oKiosk").value, ge: $("oGE").checked, geSize: +$("oGESize").value, colAlign: $("oCol").checked, checkout: $("oCo").checked,
-    entrance: entranceOverride, floorPoint: floorOverride, mainPoint: mainOverride, mains: $("oMains").value === "auto" ? "auto" : +$("oMains").value, mainsDir: $("oMainsDir").value, mainPoints: extraMains.length ? extraMains : null,
-    main: Math.max(1500, num("oMain", 2000)), maxGap: maxGap(), attach: $("oAttach").checked, mainH: +$("oMainH").value, mainAxis: $("oMainAxis").value,
+    entrance: entranceOverride, floorPoint: floorOverride, mainPoint: mainOverride, mains: $("oMains").value === "auto" ? "auto" : +$("oMains").value, mainsDir: $("oMainsDir").value, mainPoints: extraMains.length ? extraMains : null, paths: paths.length ? paths.map((p) => ({ pts: p.pts, band: p.band })) : null,
+    main: Math.min(1600, Math.max(1200, num("oMain", 1500))), maxGap: maxGap(), attach: $("oAttach").checked, mainH: +$("oMainH").value, mainAxis: $("oMainAxis").value,
     pos: Math.max(0, Math.min(4, Math.round(+$("oPos").value || 0))),
   };
 }
@@ -258,10 +267,12 @@ const maxGap = () => Math.max(1000, +$("oMaxGap").value || 1600);
 function clampGaps(changed) {
   const mx = maxGap(); const msgs = [];
   GAPS.forEach((id) => {
-    $(id).max = mx;
+    // 벽면~아일랜드 has its own range (1400~2600); the 최대 간격 applies between gondolas
+    const wallGap = id === "oPerim" || id === "oPerimMax", lo = wallGap ? 1400 : 1000, hi = wallGap ? 2600 : mx;
+    $(id).max = hi;
     const v = +$(id).value;
-    if (v < 1000) { $(id).value = 1000; msgs.push("최소 1000"); }
-    else if (v > mx) { $(id).value = mx; msgs.push(`최대 ${mx}`); }
+    if (v < lo) { $(id).value = lo; msgs.push(`최소 ${lo}`); }
+    else if (v > hi) { $(id).value = hi; msgs.push(`최대 ${hi}`); }
   });
   // a range never runs backwards: the side just edited wins
   for (const [lo, hi] of [["oAisle", "oAisleMax"], ["oPerim", "oPerimMax"], ["oCross", "oCrossMax"]]) {
@@ -361,7 +372,8 @@ function render() {
   res.mukt.forEach((m) => { s += `<polygon points="${pts(m.pts)}" fill="url(#hatch)" stroke="var(--mute)" stroke-width="${sw * 0.8}"><title>먹통 ${Math.round(m.w)}mm</title></polygon>`; });
  (res.spines || (res.spine ? [res.spine] : [])).forEach((sp, k) => {
     const G = res.grid, X0 = G.x0, X1 = G.x0 + G.W * G.g, Y0 = G.y0, Y1 = G.y0 + G.H * G.g;
-    const r = sp.alongX ? { x: X0, y: -sp.hi, w: X1 - X0, h: sp.w } : { x: sp.lo, y: -Y1, w: sp.w, h: Y1 - Y0 };
+    const hw = sp.w / 2, a0 = sp.a0 != null ? sp.a0 - hw : null, a1 = sp.a1 != null ? sp.a1 + hw : null;
+    const r = sp.alongX ? (a0 != null ? { x: a0, y: -sp.hi, w: a1 - a0, h: sp.w } : { x: X0, y: -sp.hi, w: X1 - X0, h: sp.w }) : (a0 != null ? { x: sp.lo, y: -a1, w: sp.w, h: a1 - a0 } : { x: sp.lo, y: -Y1, w: sp.w, h: Y1 - Y0 });
     s += `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="var(--acc)" opacity=".16" mask="url(#flm)"><title>주동선 ${k + 1} · ${sp.w}mm</title></rect>`;
   });
   const fillOf = { wall: "var(--gw)", center: "var(--gc)", ge: "var(--ge)" };
@@ -379,6 +391,7 @@ function render() {
   s += "</svg>";
   plan.insertAdjacentHTML("beforeend", s);
   svg = plan.querySelector("svg");
+  drawOverlay(); renderPathList();
 
   const c = new Map();
   res.units.forEach((u) => { if (!c.has(u.code)) c.set(u.code, { n: 0, f: 0, kind: u.kind }); const x = c.get(u.code); x.n++; x.f += u.faces; });
@@ -404,19 +417,29 @@ function setMode(m) {
   $("mEnt").classList.toggle("on", mode === "ent"); $("mEnt").setAttribute("aria-pressed", mode === "ent");
   $("mFloor").classList.toggle("on", mode === "floor"); $("mFloor").setAttribute("aria-pressed", mode === "floor");
   $("mMain").classList.toggle("on", mode === "main"); $("mMain").setAttribute("aria-pressed", mode === "main");
-  $("hint").textContent = mode === "ent" ? "손님이 들어오는 문 위치를 클릭하세요." : mode === "floor" ? "매장(판매 공간) 안쪽 아무 곳이나 클릭하세요." : mode === "main" ? mainHint() : "";
+  $("mDraw").classList.toggle("on", mode === "draw"); $("mDraw").setAttribute("aria-pressed", mode === "draw");
+  if (mode !== "draw" && curPath) { finishPath(); }
+  $("hint").textContent = mode === "ent" ? "손님이 들어오는 문 위치를 클릭하세요." : mode === "floor" ? "매장(판매 공간) 안쪽 아무 곳이나 클릭하세요." : mode === "main" ? mainHint() : mode === "draw" ? DRAW_HINT : "";
   $("hint").classList.toggle("hidden", !mode);
   $("plan").style.cursor = mode ? "crosshair" : "";
 }
 $("mEnt").onclick = () => setMode("ent");
 $("mFloor").onclick = () => setMode("floor");
 $("mMain").onclick = () => setMode("main");
+$("mDraw").onclick = () => setMode("draw");
 $("mFit").onclick = () => { view = null; render(); };
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && mode) setMode(mode); });
+document.addEventListener("keydown", (e) => {
+  if (mode === "draw" && curPath) {
+    if (e.key === "Enter") { e.preventDefault(); finishPath(); return; }
+    if (e.key === "Escape") { curPath = null; drawOverlay(); return; }
+    if (e.key === "Backspace") { e.preventDefault(); curPath.pts.pop(); if (!curPath.pts.length) curPath = null; drawOverlay(); return; }
+  }
+  if (e.key === "Escape" && mode) setMode(mode);
+});
 
 let drag = null;
 $("plan").addEventListener("pointerdown", (ev) => {
-  if (!svg || ev.target.closest(".tools")) return;
+  if (!svg || ev.target.closest(".tools, .plist, .hint")) return;
   drag = { x: ev.clientX, y: ev.clientY, v: Object.assign({}, view), moved: false };
   $("plan").setPointerCapture(ev.pointerId);
 });
@@ -434,6 +457,7 @@ $("plan").addEventListener("pointerup", (ev) => {
   const moved = drag.moved; drag = null;
   if (moved || !mode || !svg) return;
   const p = toWorld(ev);
+  if (mode === "draw") { addPoint(p); return; }
   if (mode === "ent") { entranceOverride = p; mainOverride = null; extraMains = []; }
   else if (mode === "main") {
     const n = mainCount();
@@ -445,6 +469,8 @@ $("plan").addEventListener("pointerup", (ev) => {
   setMode(mode);
   run();
 });
+$("plan").addEventListener("pointermove", (ev) => { if (mode === "draw" && curPath && svg && !drag) { hoverPt = snapNext(toWorld(ev)); drawOverlay(); } });
+$("plan").addEventListener("dblclick", (ev) => { if (mode === "draw" && curPath) { ev.preventDefault(); finishPath(); } });
 $("plan").addEventListener("wheel", (ev) => {
   if (!svg) return; ev.preventDefault();
   const p = toWorld(ev), k = ev.deltaY > 0 ? 1.15 : 1 / 1.15;
@@ -452,6 +478,77 @@ $("plan").addEventListener("wheel", (ev) => {
   view.x = p.x - (p.x - view.x) * f; view.y = -p.y - (-p.y - view.y) * f; view.w = nw; view.h *= f;
   svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.h}`);
 }, { passive: false });
+
+// ---------- pen tool: draw the 주동선 ----------
+const DRAW_HINT = "클릭할 때마다 꺾이는 점이 생겨요(가로·세로로 맞춰짐). 기존 주동선 위에서 시작하면 가지가 돼요. 더블클릭이나 Enter로 끝내고, Backspace는 한 점 지우기, Esc는 그리던 선 취소예요.";
+function pieces() { const out = []; paths.forEach((p) => { for (let i = 1; i < p.pts.length; i++) out.push([p.pts[i - 1], p.pts[i]]); }); return out; }
+function snapStart(p) {
+  // starting on an existing 주동선 makes a branch: put the point on its center line
+  const hw = Math.max(800, (+$("oMain").value || 1500) / 2 + 300);
+  let best = null;
+  for (const [a, b] of pieces()) {
+    const ax = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y);
+    const t = ax ? Math.min(Math.max(p.x, Math.min(a.x, b.x)), Math.max(a.x, b.x)) : Math.min(Math.max(p.y, Math.min(a.y, b.y)), Math.max(a.y, b.y));
+    const q = ax ? { x: t, y: a.y } : { x: a.x, y: t }, d = Math.hypot(q.x - p.x, q.y - p.y);
+    if (d < hw && (!best || d < best.d)) best = { q, d };
+  }
+  for (const pp of paths) for (const v of pp.pts) { const d = Math.hypot(v.x - p.x, v.y - p.y); if (d < hw && (!best || d < best.d - 1)) best = { q: { x: v.x, y: v.y }, d }; }
+  return best ? best.q : { x: Math.round(p.x / 50) * 50, y: Math.round(p.y / 50) * 50 };
+}
+function snapNext(p) {
+  const last = curPath.pts[curPath.pts.length - 1];
+  const q = Math.abs(p.x - last.x) >= Math.abs(p.y - last.y) ? { x: p.x, y: last.y } : { x: last.x, y: p.y };
+  // line up with points already drawn (within 400) so pieces meet cleanly
+  for (const pp of paths.concat([curPath])) for (const v of pp.pts) {
+    if (q.y === last.y && Math.abs(v.x - q.x) < 400) q.x = v.x;
+    if (q.x === last.x && Math.abs(v.y - q.y) < 400) q.y = v.y;
+  }
+  q.x = Math.round(q.x); q.y = Math.round(q.y);
+  return q;
+}
+function addPoint(p) {
+  if (!curPath) { curPath = { pts: [snapStart(p)], band: null }; hoverPt = null; drawOverlay(); return; }
+  const q = snapNext(p), last = curPath.pts[curPath.pts.length - 1];
+  if (Math.hypot(q.x - last.x, q.y - last.y) < 300) return; // a double-click's second click lands here
+  curPath.pts.push(q); drawOverlay();
+}
+function finishPath() {
+  if (curPath && curPath.pts.length >= 2) { paths.push(curPath); curPath = null; hoverPt = null; run(); }
+  else { curPath = null; hoverPt = null; drawOverlay(); }
+}
+function bandDefault(k) { const p = paths[k]; return p.band != null ? p.band : k === 0 && p.pts.length === 2; }
+function drawOverlay() {
+  if (!svg) return;
+  svg.querySelector("#ov")?.remove();
+  const w = Math.min(1600, Math.max(1200, +$("oMain").value || 1500));
+  const line = (pts) => pts.map((v, i) => `${i ? "L" : "M"}${v.x} ${-v.y}`).join("");
+  const sw = (view ? view.w : 30000) / 400;
+  let g = `<g id="ov" pointer-events="none">`;
+  paths.forEach((p, k) => {
+    g += `<path d="${line(p.pts)}" fill="none" stroke="var(--acc)" stroke-width="${sw * 0.9}" stroke-dasharray="${sw * 3} ${sw * 2}"/>`;
+    const e = p.pts[p.pts.length - 1], s0 = p.pts[0];
+    g += `<circle cx="${s0.x}" cy="${-s0.y}" r="${sw * 2.2}" fill="var(--paper)" stroke="var(--acc)" stroke-width="${sw * 0.7}"/>`;
+    g += `<circle cx="${e.x}" cy="${-e.y}" r="${sw * 3}" fill="${bandDefault(k) ? "var(--ge)" : "var(--acc)"}"/><text x="${e.x + sw * 4}" y="${-e.y - sw * 3}" font-size="${sw * 9}" fill="var(--ink)">${k + 1}${bandDefault(k) ? " 띠" : ""}</text>`;
+  });
+  if (curPath) {
+    const pts = curPath.pts.concat(hoverPt ? [hoverPt] : []);
+    g += `<path d="${line(pts)}" fill="none" stroke="var(--acc)" stroke-opacity=".35" stroke-width="${w}" stroke-linejoin="miter"/>`;
+    g += `<path d="${line(pts)}" fill="none" stroke="var(--acc)" stroke-width="${sw * 0.9}"/>`;
+    curPath.pts.forEach((v) => { g += `<circle cx="${v.x}" cy="${-v.y}" r="${sw * 2}" fill="var(--acc)"/>`; });
+  }
+  g += `</g>`;
+  svg.insertAdjacentHTML("beforeend", g);
+}
+function renderPathList() {
+  const el = $("plist");
+  el.classList.toggle("hidden", !paths.length || !res);
+  if (!paths.length) { el.innerHTML = ""; return; }
+  el.innerHTML = `<div class="row"><b>그린 주동선</b><button id="pClear">모두 지우기</button></div>` + paths.map((p, k) =>
+    `<div class="row"><span>${k + 1}. ${k === 0 ? "몸통" : "가지"} · ${p.pts.length - 1}구간</span><label><input type="checkbox" data-band="${k}" ${bandDefault(k) ? "checked" : ""}> 끝에 띠</label><button data-del="${k}" aria-label="${k + 1}번 주동선 지우기">지우기</button></div>`).join("");
+  $("pClear").onclick = () => { paths = []; run(); };
+  el.querySelectorAll("[data-band]").forEach((c) => c.onchange = () => { paths[+c.dataset.band].band = c.checked; run(); });
+  el.querySelectorAll("[data-del]").forEach((b) => b.onclick = () => { paths.splice(+b.dataset.del, 1); run(); });
+}
 
 // ---------- download ----------
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();

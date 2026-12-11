@@ -5,11 +5,12 @@
     grid: 50,
     wallH: 26, centerH: 15, highH: 17,
     aisle: 1050, aisleMax: 1200,   // between center runs: packed at the low end, spread up to the high end
-    perim: 1100, perimMax: 1300,   // wall (gondola front) to island
+    perim: 1400, perimMax: 1600,   // wall (gondola front) to island, allowed 1400~2600
     cross: 1200, crossMax: 1500,   // cross aisle between runs in one row
+    colInRun: true,     // a column may stand inside a run of gondolas (the run stops flush on each side)
     spread: true,       // spread rows and stretch run ends so no aisle is left wider than its range
     wallSideMax: 1500,  // a wall (gondola front) to the side of a center run never wider than this when it can be helped
-    main: 2000,         // 주동선 width; 0 = none
+    main: 1500,         // 주동선 width; 0 = none
     maxGap: 1600,       // no aisle wider than this
     mainH: 14,          // height of runs lining the 주동선
     mukt: false,        // draw leftover wall length as 먹통 (off: just leave the margin)
@@ -416,10 +417,10 @@
     opt = Object.assign({}, DEF, opt || {});
     // every aisle width stays between 1000 and the maximum gap (default 1600)
     const MAXG = Math.max(1000, opt.maxGap || 1600), clampG = (v) => Math.min(MAXG, Math.max(1000, v));
-    opt.aisle = clampG(opt.aisle); opt.cross = clampG(opt.cross); opt.perim = clampG(opt.perim);
+    opt.aisle = clampG(opt.aisle); opt.cross = clampG(opt.cross); const clampW = (v) => Math.min(2600, Math.max(1400, v)); opt.perim = clampW(opt.perim);
     // each aisle is a range: the low end packs the floor, the high end is how far it may open up
-    opt.aisleMax = Math.max(opt.aisle, clampG(opt.aisleMax || opt.aisle)); opt.perimMax = Math.max(opt.perim, clampG(opt.perimMax || opt.perim)); opt.crossMax = Math.max(opt.cross, clampG(opt.crossMax || opt.cross));
-    if (opt.main) opt.main = Math.min(3000, Math.max(1500, opt.main)); // 주동선 1500~3000
+    opt.aisleMax = Math.max(opt.aisle, clampG(opt.aisleMax || opt.aisle)); opt.perimMax = Math.max(opt.perim, clampW(opt.perimMax || opt.perim)); opt.crossMax = Math.max(opt.cross, clampG(opt.crossMax || opt.cross));
+    if (opt.main) opt.main = Math.min(1600, Math.max(1200, opt.main)); // 주동선 1200~1600
     const GE_W = opt.geSize === 7 ? 725 : 925, GE_N = opt.geSize === 7 ? 7 : 9;
     let g = opt.grid;
     let segs = opt.segs || extract(dxf);
@@ -613,7 +614,16 @@
       // candidates: box with its back against a wall, as close to the entrance as possible
       // the 주동선 runs straight in from the entrance: the checkout and its queue stay off that corridor
       const onSpine = (poly) => {
-        if (!opt.main || entrance.nx == null) return false;
+        if (!opt.main) return false;
+        if (opt.paths && opt.paths.length) {
+          // drawn 주동선: keep off every piece as drawn
+          for (const p of opt.paths) { const q = p.pts || p; for (let i = 1; i < q.length; i++) {
+            const a = q[i - 1], b = q[i], L = Math.hypot(b.x - a.x, b.y - a.y) || 1, ux = (b.x - a.x) / L, uy = (b.y - a.y) / L, half = opt.main / 2 + 150;
+            for (let t = 0; t <= L; t += 250) for (let o = -half; o <= half; o += 250) if (inPoly(a.x + ux * t - uy * o, a.y + uy * t + ux * o, poly)) return true;
+          } }
+          return false;
+        }
+        if (entrance.nx == null) return false;
         const half = opt.main / 2 + 150;
         for (let t = 0; t <= 10000; t += 250) for (let o = -half; o <= half; o += 250) {
           const px = entrance.x + entrance.nx * t - entrance.ny * o, py = entrance.y + entrance.ny * t + entrance.nx * o;
@@ -793,9 +803,97 @@
     const dB = edt(G, B);
     const A = new Uint8Array(G.N); const pr = opt.perim / g;
     for (let i = 0; i < G.N; i++) A[i] = dB[i] >= pr && !colM[i] ? 1 : 0;
+    // band columns: each keeps the band's front line (hd.start) and runs back toward the wall
+    const fillHead = (hd, alongX, c, A0) => {
+        const fitsR = (x, lo2, hi2) => {
+          for (let tt = x - CEN_D / 2 + g / 2; tt < x + CEN_D / 2; tt += g) for (let al = lo2 + g / 2; al < hi2; al += g) {
+            const q = alongX ? { x: al, y: tt } : { x: tt, y: al };
+            const i = G.ix(q.x), j = G.iy(q.y); if (i < 0 || j < 0 || i >= G.W || j >= G.H || !A0[j * G.W + i]) return false;
+          }
+          return true;
+        };
+        // a column under a wall bump keeps the band's front line and gets fewer modules (at least 3)
+        // each band column keeps the band's front line and runs back toward the wall as far as it fits
+        // (up to 한 줄 최대 칸수 + 1), so no band column stops short of the back wall; under a wall bump it gets
+        // fewer modules (at least 3)
+        const capB = opt.maxUnits + 1;
+        const fitN = (x) => {
+          const maxLen = GE_D + capB * 900 + POST;
+          let ok = 0;
+          for (let len = GE_D + 3 * 600 + POST; len <= maxLen; len += g) {
+            const near = hd.start, far = near + hd.dir * len;
+            if (fitsR(x, Math.min(near, far), Math.max(near, far))) ok = len; else break;
+          }
+          if (!ok) return null;
+          const mods = fillCenter(ok - GE_D, capB);
+          return mods && mods.length >= 3 ? mods : null;
+        };
+        // columns at the run pitch from the head run outward; where a column or wall bump is in the way,
+        // slide the next column along until it fits
+        hd.colN = {};
+        const n0 = hd.xr && (c - CEN_D / 2 < hd.xr[0] || c + CEN_D / 2 > hd.xr[1]) ? null : fitN(c);
+        hd.cols = n0 ? [c] : [];
+        if (n0) hd.colN[c] = n0;
+        const pitchC = CEN_D + opt.aisle;
+        for (const sgn of [1, -1]) {
+          let last = c, x = c + sgn * pitchC, misses = 0;
+          while (misses < 200) {
+            if (hd.xr && (x - CEN_D / 2 < hd.xr[0] || x + CEN_D / 2 > hd.xr[1])) break; // a drawn band spans its cross aisle only
+            const n = fitN(x);
+            if (n) { hd.cols.push(x); hd.colN[x] = n; last = x; x += sgn * pitchC; misses = 0; }
+            else { x += sgn * 100; misses++; }
+          }
+        }
+    };
     // 주동선: straight aisle from the entrance into the store, kept free of center gondolas
     let spine = null;
-    if (opt.main > 0) {
+    const headN0 = Math.max(3, Math.min(opt.maxUnits, opt.headUnits === "auto" || opt.headUnits == null ? opt.maxUnits - 1 : opt.headUnits | 0));
+    if (opt.main > 0 && opt.paths && opt.paths.length) {
+      // 주동선 drawn by hand (pen tool): each straight piece is an aisle of the 주동선 width, exactly as long as
+      // drawn. The first piece of the first path is the trunk; a band stands at the end of a path whose end is
+      // marked (default: the trunk, when it is drawn as one straight piece), fronted by the pieces drawn across it
+      const h = opt.main / 2, P2 = [];
+      opt.paths.forEach((p, k) => {
+        const q = p.pts || p;
+        for (let i = 1; i < q.length; i++) {
+          const a = q[i - 1], b = q[i], ax = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y);
+          const ta = ax ? a.x : a.y, tb = ax ? b.x : b.y, cc = ax ? (a.y + b.y) / 2 : (a.x + b.x) / 2;
+          if (Math.abs(tb - ta) < 100) continue;
+          P2.push({ alongX: ax, c: cc, w: opt.main, lo: cc - h, hi: cc + h, a0: Math.min(ta, tb), a1: Math.max(ta, tb), dir: Math.sign(tb - ta), end: tb, path: k, last: i === q.length - 1 });
+        }
+      });
+      if (P2.length) {
+        spine = Object.assign({}, P2[0], { drawn: true, extras: P2.slice(1) });
+        const headLen = GE_D + headN0 * 900 + POST;
+        let head = null;
+        opt.paths.forEach((p, k) => {
+          if (head) return;
+          const q = p.pts || p, band = p.band != null ? !!p.band : k === 0 && q.length === 2;
+          const sg = P2.filter((o) => o.path === k && o.last)[0];
+          if (!band || !sg) return;
+          const br = P2.filter((o) => o !== sg && o.alongX !== sg.alongX && Math.abs(o.c - sg.end) <= h + 400 && sg.c >= o.a0 - h && sg.c <= o.a1 + h);
+          const front = br.length ? (sg.dir > 0 ? Math.max(...br.map((o) => o.c)) : Math.min(...br.map((o) => o.c))) + sg.dir * h : sg.end + sg.dir * opt.main;
+          head = { start: front, end: front + sg.dir * headLen, dir: sg.dir, n: headN0, len: headLen, alongX: sg.alongX, c: sg.c,
+            xr: br.length ? [Math.min(...br.map((o) => o.a0)) - h, Math.max(...br.map((o) => o.a1)) + h] : null, aisle: br.length ? null : [sg.end, front] };
+        });
+        const inSeg = (x, y, o, pad) => { const t = o.alongX ? x : y, tt = o.alongX ? y : x; return tt > o.lo - g / 2 && tt < o.hi + g / 2 && t > o.a0 - pad && t < o.a1 + pad; };
+        for (let j = 0; j < G.H; j++) for (let i = 0; i < G.W; i++) {
+          const x = G.cx(i), y = G.cy(j);
+          if (P2.some((o) => inSeg(x, y, o, h))) A[j * G.W + i] = 0;
+          if (head && head.aisle) { const t = head.alongX ? x : y; if (t >= Math.min(...head.aisle) - g / 2 && t <= Math.max(...head.aisle) + g / 2) A[j * G.W + i] = 0; }
+        }
+        const A0 = A.slice();
+        if (head) {
+          for (let j = 0; j < G.H; j++) for (let i = 0; i < G.W; i++) {
+            const x = G.cx(i), y = G.cy(j), al = head.alongX ? x : y, ac = head.alongX ? y : x;
+            if (head.dir * (al - head.start) > 0 && (!head.xr || (ac > head.xr[0] && ac < head.xr[1]))) A[j * G.W + i] = 0;
+          }
+          spine.head = head;
+          fillHead(head, head.alongX, head.c, A0);
+        }
+        if (opt.debug) console.log("drawn 주동선", P2.length, "pieces", head ? "band at " + Math.round(head.start) : "no band");
+      }
+    } else if (opt.main > 0) {
       let alongX = opt.mainAxis === "x" ? true : opt.mainAxis === "y" ? false : Math.abs(entrance.nx) >= Math.abs(entrance.ny);
       const h = opt.main / 2;
       let c;
@@ -857,12 +955,12 @@
       let farA = farOf(c);
       {
         // the band's far end follows most of the band, not just the axis: when the lines beside the axis mostly
-        // reach farther toward the back wall (by up to 6 m), the band moves back with them
+        // reach farther toward the back wall (by up to 9 m), the band moves back with them
         const pc = CEN_D + opt.aisle;
         if (farA != null && Math.abs(farA - e0) > headLen + 6000) {
           const vals = [];
           for (let k = -8; k <= 8; k++) { if (!k) continue; const f = farOf(c + k * pc); if (f != null && dir * (f - farA) > -500) vals.push(f); }
-          const farther = vals.filter((f) => dir * (f - farA) > 2 * g && dir * (f - farA) <= 6000);
+          const farther = vals.filter((f) => dir * (f - farA) > 2 * g && dir * (f - farA) <= 9000);
           if (farther.length >= 3 && farther.length * 2 > vals.length + 1) {
             farther.sort((p, q) => dir * (p - q));
             const med = farther[Math.floor(farther.length / 2)];
@@ -948,47 +1046,7 @@
         if (!beyond && tt > spine.lo - g / 2 && tt < spine.hi + g / 2) A[j * G.W + i] = 0;
         if (bandEdge != null && dir * (al - bandEdge) > 0) A[j * G.W + i] = 0;
       }
-      if (spine.head) {
-        const hd = spine.head, aLo = Math.min(hd.start, hd.end), aHi = Math.max(hd.start, hd.end);
-        const fitsR = (x, lo2, hi2) => {
-          for (let tt = x - CEN_D / 2 + g / 2; tt < x + CEN_D / 2; tt += g) for (let al = lo2 + g / 2; al < hi2; al += g) {
-            const q = alongX ? { x: al, y: tt } : { x: tt, y: al };
-            const i = G.ix(q.x), j = G.iy(q.y); if (i < 0 || j < 0 || i >= G.W || j >= G.H || !A0[j * G.W + i]) return false;
-          }
-          return true;
-        };
-        // a column under a wall bump keeps the band's front line and gets fewer modules (at least 3)
-        // each band column keeps the band's front line and runs back toward the wall as far as it fits
-        // (up to 한 줄 최대 칸수 + 1), so no band column stops short of the back wall; under a wall bump it gets
-        // fewer modules (at least 3)
-        const capB = opt.maxUnits + 1;
-        const fitN = (x) => {
-          const maxLen = GE_D + capB * 900 + POST;
-          let ok = 0;
-          for (let len = GE_D + 3 * 600 + POST; len <= maxLen; len += g) {
-            const near = hd.start, far = near + hd.dir * len;
-            if (fitsR(x, Math.min(near, far), Math.max(near, far))) ok = len; else break;
-          }
-          if (!ok) return null;
-          const mods = fillCenter(ok - GE_D, capB);
-          return mods && mods.length >= 3 ? mods : null;
-        };
-        // columns at the run pitch from the head run outward; where a column or wall bump is in the way,
-        // slide the next column along until it fits
-        hd.colN = {};
-        const n0 = fitN(c);
-        hd.cols = n0 ? [c] : [];
-        if (n0) hd.colN[c] = n0;
-        const pitchC = CEN_D + opt.aisle;
-        for (const sgn of [1, -1]) {
-          let last = c, x = c + sgn * pitchC, misses = 0;
-          while (misses < 200) {
-            const n = fitN(x);
-            if (n) { hd.cols.push(x); hd.colN[x] = n; last = x; x += sgn * pitchC; misses = 0; }
-            else { x += sgn * 100; misses++; }
-          }
-        }
-      }
+      if (spine.head) fillHead(spine.head, alongX, c, A0);
     }
     const allSpines = spine ? [spine, ...(spine.extras || [])] : [];
     // row pitch: aisle as set, or — with a column grid — so that whole rows fit a column bay and every
@@ -1036,11 +1094,28 @@
           for (let n = 0; n <= lim; n++, iu += dir) { const st = colState(iu); if (st === "w") return U0 + (dir > 0 ? iu : iu + 1) * g; if (st === "x") return null; }
           return null;
         };
+        // a column standing in the row: the run may pass it — it stops flush against the column, no GE and no
+        // aisle there, and goes on flush on its far side (the two pieces can differ in length from the next row)
+        const colEnd = (iu) => {
+          if (iu < 0 || iu >= NU) return false;
+          let col = false;
+          for (let iv = iv0; iv <= iv1; iv++) {
+            if (iv < 0 || iv >= NV) return false;
+            const k = horizontal ? iv * G.W + iu : iu * G.W + iv;
+            if (colM[k]) col = true; else if (!A[k]) return false;
+          }
+          return col;
+        };
         for (let iu = 0; iu <= NU; iu++) {
           let ok = iu < NU;
           if (ok) for (let iv = iv0; iv <= iv1; iv++) if (iv < 0 || iv >= NV || !at(iu, iv)) { ok = false; break; }
           if (ok && run < 0) run = iu;
-          if (!ok && run >= 0) { ints.push([U0 + run * g, U0 + iu * g, opt.attach ? attachAt(iu, 1) : null, opt.attach ? attachAt(run - 1, -1) : null]); run = -1; }
+          if (!ok && run >= 0) {
+            let attB = opt.attach ? attachAt(iu, 1) : null, attA = opt.attach ? attachAt(run - 1, -1) : null;
+            let colB = false, colA = false;
+            if (opt.colInRun !== false) { colB = colEnd(iu); colA = colEnd(run - 1); if (colB && attB == null) attB = U0 + iu * g; if (colA && attA == null) attA = U0 + run * g; }
+            ints.push([U0 + run * g, U0 + iu * g, attB, attA, colB, colA]); run = -1;
+          }
         }
         if (ints.length) rows.push({ v, ints });
       }
@@ -1050,7 +1125,7 @@
     function placeRow(row, pu, U0, su, Ls) {
       const out = [];
       const tol = g * 1.5;
-      for (const [a0, b0, attB, attA] of row.ints) {
+      for (const [a0, b0, attB, attA, colB, colA] of row.ints) {
         // attA / attB: that end of the stretch faces a wall gondola (the aisle in between is kept)
         const a = a0, b = b0;
         // slots: a regular lattice, or — when the 주동선 crosses the runs — a short slot right at the
@@ -1094,15 +1169,17 @@
           const spA = adjL && a < s1 && a >= s0 - opt.cross;
           const endB = !spB && attB != null && b > s0 && b <= s1 + opt.cross, endA = !spA && attA != null && a < s1 && a >= s0 - opt.cross;
           const lo = endA || spA ? a : Math.max(a0, s0), hi = endB || spB ? b : Math.min(b0, s1), Lp = hi - lo;
-          if (Lp < 1200) continue;
+          if (Lp < ((endA && colA) || (endB && colB) ? 600 + POST : 1200)) continue;
           let geS = spA || (opt.ge && !endA), geE = spB || (opt.ge && !endB);
           let mods = fillCenter(Lp - (geS + geE) * GE_D, opt.maxUnits + (endA || endB ? 1 : 0));
+          // a piece held by a column (between the column and the 주동선 or a wall) may be as short as one module
+          const byCol = (endA && colA) || (endB && colB), minM = byCol ? 1 : 0;
           if (spA || spB) {
-            if (!mods || mods.length < 3) { geS = spA; geE = spB; mods = fillCenter(Lp - (geS + geE) * GE_D, opt.maxUnits + 1); }
-            if (!mods || mods.length < 3) continue;
+            if (!mods || mods.length < Math.max(minM, byCol ? 1 : 3)) { geS = spA; geE = spB; mods = fillCenter(Lp - (geS + geE) * GE_D, opt.maxUnits + 1); }
+            if (!mods || mods.length < (byCol ? 1 : 3)) continue;
           } else {
-            if (!mods || mods.length < 2) { geS = geE = false; mods = fillCenter(Lp, opt.maxUnits); }
-            if (!mods || mods.length < 2) continue;
+            if (!mods || mods.length < (byCol ? 1 : 2)) { geS = geE = false; mods = fillCenter(Lp, opt.maxUnits); }
+            if (!mods || mods.length < (byCol ? 1 : 2)) continue;
           }
           const useGE = geS || geE;
           const runLen = mods.reduce((x, y) => x + y, 0) + POST + (geS + geE) * GE_D;
@@ -1131,7 +1208,7 @@
         for (const it of r.ints) {
           const a = Math.max(it[0], zone.lo), b = Math.min(it[1], zone.hi);
           if (b - a < 1200) continue;
-          ints.push([a, b, b === it[1] ? it[2] : null, a === it[0] ? it[3] : null]);
+          ints.push([a, b, b === it[1] ? it[2] : null, a === it[0] ? it[3] : null, b === it[1] && it[4], a === it[0] && it[5]]);
         }
         if (ints.length) out.push({ v: r.v, ints });
       }
@@ -1146,6 +1223,19 @@
       const lsList = []; if (su) for (let n = 3; n <= Math.max(3, opt.maxUnits - 2); n++) lsList.push(2 * GE_D + n * 900 + POST);
       const pz = pitchOf(hz), rg = RG[hz];
       const phs = []; if (rg) phs.push((((rg.anchor - CEN_D / 2 - (hz ? G.y0 : G.x0)) % pz) + pz) % pz); else for (let ph = 0; ph < pz; ph += phStep) phs.push(ph);
+      // also try a row straight through each standing column (the run then passes it, flush on both sides)
+      if (!rg && opt.colInRun !== false) {
+        let added = 0;
+        for (const cc of colGrid.cols) {
+          if (added >= 8) break;
+          if (zone) { const c = zone.axis === "x" ? cc.cx : cc.cy; if (c < zone.lo || c > zone.hi) continue; }
+          // only columns standing free in the floor (not built into a wall)
+          const r = Math.max(cc.x1 - cc.x0, cc.y1 - cc.y0) / 2 + 700;
+          if (![[r, 0], [-r, 0], [0, r], [0, -r]].every(([dx, dy]) => { const i = G.ix(cc.cx + dx), j = G.iy(cc.cy + dy); return i >= 0 && j >= 0 && i < G.W && j < G.H && S[j * G.W + i] && !B[j * G.W + i]; })) continue;
+          const ph = Math.round(((((hz ? cc.cy : cc.cx) - CEN_D / 2 - (hz ? G.y0 : G.x0)) % pz) + pz) % pz / 50) * 50;
+          if (!phs.some((p) => Math.abs(p - ph) < 1)) { phs.push(ph); added++; }
+        }
+      }
       for (const ph of phs) {
         const rows = zoneRows(hz, getRows(hz, ph), zone);
         if (su) {
@@ -1201,7 +1291,7 @@
       for (const x of hd.cols || []) {
         const mods = (hd.colN && hd.colN[x]) || Array(hd.n).fill(900), len = GE_D + mods.reduce((a, b) => a + b, 0) + POST;
         const st = hd.dir > 0 ? hd.start : hd.start - len;
-        bestC.rs.push({ hz: spine.alongX, v: x - CEN_D / 2, st, mods, geS: hd.dir > 0, geE: hd.dir < 0, useGE: true, runLen: len, band: true });
+        bestC.rs.push({ hz: hd.alongX != null ? hd.alongX : spine.alongX, v: x - CEN_D / 2, st, mods, geS: hd.dir > 0, geE: hd.dir < 0, useGE: true, runLen: len, band: true });
       }
     }
 
@@ -1271,7 +1361,7 @@
       };
       const GS = { true: gridSpan(true), false: gridSpan(false) };
       for (const r2 of rs) { const gs = GS[r2.hz]; if (gs && r2.v + CEN_D > gs[0] && r2.v < gs[1])  continue; /* rows set by the column bay stay */ const k = (r2.hz ? "h" : "v") + Math.round(r2.v); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r2); }
-      const lim = { wall: [opt.perim, Math.min(opt.perimMax, opt.wallSideMax || 1500)], run: [opt.aisle, opt.aisleMax], open: [0, Infinity], spine: [0, 0], res: [opt.perim, Infinity] };
+      const lim = { wall: [opt.perim, Math.max(opt.perim, Math.min(opt.perimMax, opt.wallSideMax || 1500))], run: [opt.aisle, opt.aisleMax], open: [0, Infinity], spine: [0, 0], res: [opt.perim, Infinity] };
       const sideGap = (grp, sg) => {
         let best = null;
         for (const r2 of grp) {
@@ -1394,6 +1484,8 @@
           // spine coordinate range in (u,v) terms
           const near = allSpines.some((sp) => {
             const across = hz ? !sp.alongX : sp.alongX; // 주동선 perpendicular to runs → compare u
+            const hw = (sp.w || opt.main) / 2;
+            if (sp.a0 != null && (across ? !(v0 < sp.a1 + hw && v1 > sp.a0 - hw) : !(t0 < sp.a1 + hw && t1 > sp.a0 - hw))) return false; // a drawn piece only reaches as far as drawn
             return across ? (Math.abs(t1 - sp.lo) < 300 || Math.abs(t0 - sp.hi) < 300) : (Math.abs(v1 - sp.lo) < 300 || Math.abs(v0 - sp.hi) < 300);
           });
           // a single run reaching from the wall gondolas to the 주동선 counts as next to the wall → high
@@ -1429,7 +1521,7 @@
     const wallFaces = units.filter((u) => u.kind === "wall").reduce((a, u) => a + u.faces, 0);
     const centerFaces = units.filter((u) => u.kind !== "wall").reduce((a, u) => a + u.faces, 0);
     return {
-      opt, unit, segs, grid: G, S, entrance, spine, spines: allSpines, entranceAuto, doors, checkout, units, mukt, notes, area,
+      opt, unit, segs, grid: G, S, entrance, spine, spines: allSpines, entranceAuto, doors, cols: colGrid.cols, checkout, units, mukt, notes, area,
       orient: bestC ? (bestC.mixed ? "mix" : bestC.horizontal ? "h" : "v") : null,
       totals: { wall: wallFaces, center: centerFaces, total: wallFaces + centerFaces, units: units.length, wallRuns: wallRuns.length, centerRuns: centerRuns.length },
     };
