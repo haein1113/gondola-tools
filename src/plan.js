@@ -803,6 +803,8 @@
     const dB = edt(G, B);
     const A = new Uint8Array(G.N); const pr = opt.perim / g;
     for (let i = 0; i < G.N; i++) A[i] = dB[i] >= pr && !colM[i] ? 1 : 0;
+    // cells taken away for a 주동선 / band; the relaxed mask (wall gap down to 1000) keeps them away too
+    const Kill = new Uint8Array(G.N); const kill = (k) => { A[k] = 0; Kill[k] = 1; };
     // band columns: each keeps the band's front line (hd.start) and runs back toward the wall
     const fillHead = (hd, alongX, c, A0) => {
         const fitsR = (x, lo2, hi2) => {
@@ -879,14 +881,14 @@
         const inSeg = (x, y, o, pad) => { const t = o.alongX ? x : y, tt = o.alongX ? y : x; return tt > o.lo - g / 2 && tt < o.hi + g / 2 && t > o.a0 - pad && t < o.a1 + pad; };
         for (let j = 0; j < G.H; j++) for (let i = 0; i < G.W; i++) {
           const x = G.cx(i), y = G.cy(j);
-          if (P2.some((o) => inSeg(x, y, o, h))) A[j * G.W + i] = 0;
-          if (head && head.aisle) { const t = head.alongX ? x : y; if (t >= Math.min(...head.aisle) - g / 2 && t <= Math.max(...head.aisle) + g / 2) A[j * G.W + i] = 0; }
+          if (P2.some((o) => inSeg(x, y, o, h))) kill(j * G.W + i);
+          if (head && head.aisle) { const t = head.alongX ? x : y; if (t >= Math.min(...head.aisle) - g / 2 && t <= Math.max(...head.aisle) + g / 2) kill(j * G.W + i); }
         }
         const A0 = A.slice();
         if (head) {
           for (let j = 0; j < G.H; j++) for (let i = 0; i < G.W; i++) {
             const x = G.cx(i), y = G.cy(j), al = head.alongX ? x : y, ac = head.alongX ? y : x;
-            if (head.dir * (al - head.start) > 0 && (!head.xr || (ac > head.xr[0] && ac < head.xr[1]))) A[j * G.W + i] = 0;
+            if (head.dir * (al - head.start) > 0 && (!head.xr || (ac > head.xr[0] && ac < head.xr[1]))) kill(j * G.W + i);
           }
           spine.head = head;
           fillHead(head, head.alongX, head.c, A0);
@@ -1033,7 +1035,7 @@
           const tt = x.alongX ? G.cy(j) : G.cx(i);
           // parallel 주동선 end at the band too: the band runs straight across
           if (bandE != null && x.alongX === alongX && dir * (along(i, j) - bandE) > 0) continue;
-          if (tt > x.lo - g / 2 && tt < x.hi + g / 2) A[j * G.W + i] = 0;
+          if (tt > x.lo - g / 2 && tt < x.hi + g / 2) kill(j * G.W + i);
         }
       }
       const A0 = A.slice();
@@ -1043,8 +1045,8 @@
       for (let j = 0; j < G.H; j++) for (let i = 0; i < G.W; i++) {
         const tt = across(i, j), al = along(i, j);
         const beyond = headStart != null && dir * (al - headStart) >= 0;
-        if (!beyond && tt > spine.lo - g / 2 && tt < spine.hi + g / 2) A[j * G.W + i] = 0;
-        if (bandEdge != null && dir * (al - bandEdge) > 0) A[j * G.W + i] = 0;
+        if (!beyond && tt > spine.lo - g / 2 && tt < spine.hi + g / 2) kill(j * G.W + i);
+        if (bandEdge != null && dir * (al - bandEdge) > 0) kill(j * G.W + i);
       }
       if (spine.head) fillHead(spine.head, alongX, c, A0);
     }
@@ -1061,12 +1063,20 @@
       return null;
     };
     const RG = { true: rowGrid(true), false: rowGrid(false) };
+    // 벽면~아일랜드 자동 줄이기: where a row more fits when the wall gap goes down to WALL_LO, use it
+    const WALL_LO = 1000; const A0m = A;
+    const relaxOn = opt.wallAuto !== false && opt.perim > WALL_LO;
+    let A_lo = null;
+    const getAlo = () => {
+      if (!A_lo) { A_lo = new Uint8Array(G.N); const p2 = WALL_LO / g; for (let i = 0; i < G.N; i++) A_lo[i] = A[i] || (dB[i] >= p2 && !colM[i] && !Kill[i]) ? 1 : 0; }
+      return A_lo;
+    };
     const pitchOf = (hz) => (RG[hz] ? RG[hz].pitch : CEN_D + opt.aisle);
     const pitch = CEN_D + opt.aisle;
     const geLen = opt.ge ? GE_D : 0;
     const maxRun = 2 * geLen + opt.maxUnits * 900 + POST, period = maxRun + opt.cross;
-    function rowsFor(horizontal, phase) {
-      const rows = [];
+    function rowsFor(horizontal, phase, lo) {
+      const rows = []; const A = lo ? getAlo() : A0m;
       const U0 = horizontal ? G.x0 : G.y0, V0 = horizontal ? G.y0 : G.x0;
       const NU = horizontal ? G.W : G.H, NV = horizontal ? G.H : G.W;
       const at = (iu, iv) => horizontal ? A[iv * G.W + iu] : A[iu * G.W + iv];
@@ -1197,7 +1207,7 @@
     function scoreRuns(rs) { return rs.reduce((s, r2) => s + r2.mods.length * 2 + (r2.geS ? 1 : 0) + (r2.geE ? 1 : 0), 0); }
     // ---- choose directions: one direction for the whole floor, or two zones split by a cross aisle ----
     const rowsCache = new Map();
-    const getRows = (hz, ph) => { const k = (hz ? "h" : "v") + ph; if (!rowsCache.has(k)) rowsCache.set(k, rowsFor(hz, ph)); return rowsCache.get(k); };
+    const getRows = (hz, ph, lo) => { const k = (hz ? "h" : "v") + ph + (lo ? "L" : ""); if (!rowsCache.has(k)) rowsCache.set(k, rowsFor(hz, ph, lo)); return rowsCache.get(k); };
     const zoneRows = (hz, rows, zone) => {
       if (!zone) return rows;
       const stackAxis = hz ? "y" : "x"; // rows are stacked along this world axis
@@ -1236,21 +1246,33 @@
           if (!phs.some((p) => Math.abs(p - ph) < 1)) { phs.push(ph); added++; }
         }
       }
-      for (const ph of phs) {
-        const rows = zoneRows(hz, getRows(hz, ph), zone);
-        if (su) {
-          for (const Ls of lsList) {
-            const rs = []; rows.forEach((row) => rs.push(...placeRow(row, 0, U0, su, Ls)));
-            const sc = scoreRuns(rs);
-            if (!best || sc > best.sc) best = { hz, ph, pu: 0, Ls, rs, sc };
+      const search = (lo) => {
+        let bst = null;
+        for (const ph of phs) {
+          const rows = zoneRows(hz, getRows(hz, ph, lo), zone);
+          if (su) {
+            for (const Ls of lsList) {
+              const rs = []; rows.forEach((row) => rs.push(...placeRow(row, 0, U0, su, Ls)));
+              const sc = scoreRuns(rs);
+              if (!bst || sc > bst.sc) bst = { hz, ph, pu: 0, Ls, rs, sc };
+            }
+            continue;
           }
-          continue;
+          for (let pu = 0; pu < period; pu += puStep) {
+            const rs = []; rows.forEach((row) => rs.push(...placeRow(row, pu, U0, su)));
+            const sc = scoreRuns(rs);
+            if (!bst || sc > bst.sc) bst = { hz, ph, pu, rs, sc };
+          }
         }
-        for (let pu = 0; pu < period; pu += puStep) {
-          const rs = []; rows.forEach((row) => rs.push(...placeRow(row, pu, U0, su)));
-          const sc = scoreRuns(rs);
-          if (!best || sc > best.sc) best = { hz, ph, pu, rs, sc };
-        }
+        return bst;
+      };
+      best = search(false);
+      // a row more when the wall gap may shrink to 1000 → take that layout (only then)
+      if (relaxOn) {
+        // rows counted per stretch: the same row line on the two sides of a 주동선 counts twice
+        const nRows = (b) => (b ? new Set(b.rs.map((r) => { const m = r.st + r.runLen / 2; return Math.round(r.v / 10) + "|" + (su ? su.map(([l, h2]) => (m < l ? 0 : m > h2 ? 2 : 1)).join("") : ""); })).size : 0);
+        const bl = search(true);
+        if (bl && nRows(bl) > nRows(best) && bl.sc > (best ? best.sc : 0)) { bl.lowWall = true; bl.rs.forEach((r) => (r.lowWall = true)); best = bl; }
       }
       if (best) best.rs.forEach((r) => (r.hz = hz));
       return best || { hz, rs: [], sc: 0 };
@@ -1284,6 +1306,7 @@
         if (b1.sc + b2.sc > bestC.sc) bestC = { sc: b1.sc + b2.sc, rs: b1.rs.concat(b2.rs), horizontal: bestMix.o1, mixed: true, split: bestMix };
       }
     }
+    if (bestC && bestC.rs.some((r) => r.lowWall)) notes.push(`줄이 하나 더 들어가는 곳은 벽면~아일랜드 간격을 최소 ${WALL_LO}까지 줄여 한 줄 더 넣었어요. 원래 최소값을 지키려면 아래 '벽 쪽 간격 자동 줄이기'를 끄세요.`);
     const centerRuns = [];
     if (spine && spine.head) {
       const hd = spine.head, lo = Math.min(hd.start, hd.end);

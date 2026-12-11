@@ -147,6 +147,7 @@ ul.rules{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
         <label class="f">유인 계산대 대수<input type="number" id="oPos" value="1" min="0" max="4" step="1"></label>
         <label class="f">GE 엔드 폭<select id="oGESize"><option value="9" selected>900 (GE-9)</option><option value="7">700 (GE-7)</option></select></label>
         <label class="chk"><input type="checkbox" id="oGE" checked>중앙 끝에 GE 엔드</label>
+        <label class="chk"><input type="checkbox" id="oWallAuto" checked>벽 쪽 간격 자동 줄이기 (한 줄 더 들어가면 1000까지)</label>
         <label class="chk"><input type="checkbox" id="oCol" checked>기둥 줄에 맞추기</label>
         <label class="chk"><input type="checkbox" id="oAttach" checked>벽 쪽 끝은 엔드 없이</label>
         <label class="chk"><input type="checkbox" id="oCo" checked>계산대 넣기</label>
@@ -168,6 +169,7 @@ ul.rules{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
         <li>입구에서 매장 안쪽으로 주동선(기본 1500)을 곧게 비우고, 주동선에 붙은 줄은 1400 집기로 넣어요. 위치가 다르면 '주동선 위치 지정'으로 클릭해서 옮겨요.</li>
         <li>500평 이상은 주동선 2개, 900평 이상은 3개를 자동으로 넣어요('주동선 개수'에서 1~4개로 바꿀 수 있어요). 추가 주동선은 첫 주동선과 나란히 매장 폭을 고르게 나누거나, 교차로 넣을 수 있어요. 나란한 주동선은 두 줄 + 줄 끊는 통로만큼(기둥이 있으면 기둥 두 칸) 떨어뜨려요. 주동선 사이는 같은 길이 줄 2개(가운데 줄 끊는 통로)로 채우고, 양쪽 끝에 모두 GE를 달아요. 위치는 '주동선 위치 지정'에서 차례로 클릭해 옮겨요.</li>
         <li>통로 폭(곤돌라 사이·벽면~아일랜드·줄 끊는 통로)은 범위로 정해요(기본 1050~1200 · 1100~1300 · 1200~1500, 전부 1000 이상, 최대 간격 이하). 범위만 정하면 그 안의 값은 자동으로 계산해요. 먼저 최소값으로 촘촘히 놓은 뒤, 남는 폭을 줄 사이 통로와 벽 쪽 간격에 고르게 나눠(예: 1115, 1140) 벽면집기와 중앙 곤돌라 사이가 크게 비지 않게 하고, 벽을 향한 줄 끝은 칸을 늘리거나 줄 끊는 통로를 넓혀 벽에 붙여요. 그래도 벽면과 곤돌라 옆면 사이가 1500을 넘으면 한 줄 안에서도 벽이 먼 쪽 곤돌라만 따로 벽 쪽으로 밀어요. 곤돌라 사이는 최대값을 넘기지 않아서, 공간이 모자라면 1500을 넘는 곳이 남고 화면에 알려줘요. 문 앞·입구·계단 비움 자리는 줄을 끌어당기지 않아요. 주동선은 1200~1600이에요(기본 1500).</li>
+        <li>벽면~아일랜드 최소값을 지키면 한 줄이 모자라고 1000까지 줄이면 한 줄 더 들어가는 곳은, 그 구역만 벽 쪽 간격을 1000까지 줄여 한 줄 더 넣어요(늘어나는 줄이 없으면 줄이지 않아요). '벽 쪽 간격 자동 줄이기'를 끄면 최소값을 지켜요.</li>
         <li>벽과 중앙 곤돌라 사이는 최소 1000을 띄우고, 벽 쪽으로 향한 아일랜드 끝에는 GE 엔드를 달지 않아요. 벽면 곤돌라가 있는 벽이든, 문 옆이나 유리벽처럼 벽면 곤돌라가 없는 벽이든 똑같아요.</li>
         <li>유리벽(WID·유리·창호 레이어, 문 블록 안의 유리선 포함)도 벽으로 보고 벽면 곤돌라를 붙여요. 자동문 블록이 있으면 그 자리를 입구로 잡아요. 중앙선은 벽으로 보지 않아요.</li>
         <li>입구 앞 2.5m와 다른 문이 열리는 자리는 비워둬요. 문 옆 벽은 문 바로 앞까지 써요.</li>
@@ -253,7 +255,7 @@ function opts() {
     aisle: num("oAisle", 1050), perim: num("oPerim", 1100), cross: num("oCross", 1200),
     aisleMax: num("oAisleMax", 1200), perimMax: num("oPerimMax", 1300), crossMax: num("oCrossMax", 1500),
     maxUnits: Math.max(2, Math.min(15, Math.round(num("oMax", 6)))), orient: $("oOrient").value,
-    kiosks: $("oKiosk").value === "auto" ? "auto" : +$("oKiosk").value, ge: $("oGE").checked, geSize: +$("oGESize").value, colAlign: $("oCol").checked, checkout: $("oCo").checked,
+    kiosks: $("oKiosk").value === "auto" ? "auto" : +$("oKiosk").value, ge: $("oGE").checked, geSize: +$("oGESize").value, colAlign: $("oCol").checked, checkout: $("oCo").checked, wallAuto: $("oWallAuto").checked,
     entrance: entranceOverride, floorPoint: floorOverride, mainPoint: mainOverride, mains: $("oMains").value === "auto" ? "auto" : +$("oMains").value, mainsDir: $("oMainsDir").value, mainPoints: extraMains.length ? extraMains : null, paths: paths.length ? paths.map((p) => ({ pts: p.pts, band: p.band })) : null,
     main: Math.min(1600, Math.max(1200, num("oMain", 1500))), maxGap: maxGap(), attach: $("oAttach").checked, mainH: +$("oMainH").value, mainAxis: $("oMainAxis").value,
     pos: Math.max(0, Math.min(4, Math.round(+$("oPos").value || 0))),
@@ -284,7 +286,7 @@ $("oMainAxis").addEventListener("change", () => { mainOverride = null; extraMain
 ["oMains", "oMainsDir"].forEach((id) => $(id).addEventListener("change", () => { extraMains = []; }));
 let runTimer = 0;
 function schedule() { clearTimeout(runTimer); runTimer = setTimeout(run, 250); }
-["oWallH", "oCenH", "oHighH", "oAisle", "oPerim", "oCross", "oAisleMax", "oPerimMax", "oCrossMax", "oMax", "oOrient", "oKiosk", "oPos", "oGE", "oCo", "oMain", "oMainH", "oMainAxis", "oMains", "oMainsDir", "oAttach", "oMaxGap", "oGESize", "oCol"].forEach((id) => $(id).addEventListener("change", schedule));
+["oWallH", "oCenH", "oHighH", "oAisle", "oPerim", "oCross", "oAisleMax", "oPerimMax", "oCrossMax", "oMax", "oOrient", "oKiosk", "oPos", "oGE", "oCo", "oMain", "oMainH", "oMainAxis", "oMains", "oMainsDir", "oAttach", "oMaxGap", "oGESize", "oCol", "oWallAuto"].forEach((id) => $(id).addEventListener("change", schedule));
 
 function run() {
   if (!dxf) return;
