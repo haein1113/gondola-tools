@@ -130,7 +130,7 @@ ul.rules{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
     <section class="card">
       <h2>배치 기준</h2>
       <div class="opts">
-        <label class="f">벽면 높이<select id="oWallH"><option value="18">1800</option><option value="19">1900</option><option value="20">2000</option><option value="21">2100</option><option value="22">2200</option><option value="23">2300</option><option value="24">2400</option><option value="25">2500</option><option value="26" selected>2600</option></select></label>
+        <label class="f">벽면 높이<select id="oWallH"><option value="14">1400</option><option value="15">1500</option><option value="16">1600</option><option value="17">1700</option><option value="18">1800</option><option value="19">1900</option><option value="20">2000</option><option value="21">2100</option><option value="22">2200</option><option value="23">2300</option><option value="24">2400</option><option value="25">2500</option><option value="26" selected>2600</option></select></label>
         <label class="f">중앙 높이<select id="oCenH"><option value="13">1300</option><option value="14">1400</option><option value="15" selected>1500</option><option value="16">1600</option><option value="17">1700</option></select></label><label class="f">벽면집기 옆 중앙 높이<select id="oHighH"><option value="13">1300</option><option value="14">1400</option><option value="15">1500</option><option value="16">1600</option><option value="17" selected>1700</option></select></label>
         <label class="f">최대 간격 (mm)<input type="number" id="oMaxGap" value="1600" min="1000" max="4000" step="10"></label>
         <label class="f">주동선 폭 (1200~1600)<input type="number" id="oMain" value="1500" min="1200" max="1600" step="10"></label>
@@ -139,7 +139,7 @@ ul.rules{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
         <label class="f">추가 주동선 방향<select id="oMainsDir"><option value="par" selected>첫 주동선과 나란히</option><option value="cross">첫 주동선과 교차</option></select></label>
         <label class="f">주동선 방향<select id="oMainAxis"><option value="auto">입구 기준 자동</option><option value="y">세로</option><option value="x">가로</option></select></label>
         <label class="f">곤돌라 사이 (최소~최대)<span class="rng"><input type="number" id="oAisle" value="1050" min="1000" max="1600" step="50"><i>~</i><input type="number" id="oAisleMax" value="1200" min="1000" max="1600" step="50"></span></label>
-        <label class="f">벽면~아일랜드 (최소~최대)<span class="rng"><input type="number" id="oPerim" value="1400" min="1400" max="2600" step="50"><i>~</i><input type="number" id="oPerimMax" value="1600" min="1400" max="2600" step="50"></span></label>
+        <label class="f">벽면~아일랜드 (최소~최대)<span class="rng"><input type="number" id="oPerim" value="1100" min="1000" max="1600" step="50"><i>~</i><input type="number" id="oPerimMax" value="1300" min="1000" max="1600" step="50"></span></label>
         <label class="f">줄 끊는 통로 (최소~최대)<span class="rng"><input type="number" id="oCross" value="1200" min="1000" max="1600" step="50"><i>~</i><input type="number" id="oCrossMax" value="1500" min="1000" max="1600" step="50"></span></label>
         <label class="f">한 줄 최대 칸수<input type="number" id="oMax" value="8" min="2" max="15" step="1"></label>
         <label class="f">중앙 방향<select id="oOrient"><option value="mix" selected>구역별로 섞기 (면수 많은 쪽)</option><option value="auto">한 방향 (면수 많은 쪽)</option><option value="h">가로만</option><option value="v">세로만</option></select></label>
@@ -167,7 +167,7 @@ ul.rules{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
         <li>'주동선 그리기'로 펜툴처럼 주동선을 직접 그릴 수 있어요. 클릭마다 꺾이는 점이 생기고(가로·세로), 기존 주동선 위에서 시작하면 가지가 돼요. 그린 길이만큼만 비우고, 첫 선(몸통)이 한 직선이면 그 끝에 띠를 넣어요. 띠는 끝마다 켜고 끌 수 있고, 몸통 끝에서 좌우로 그린 가지가 띠 앞 통로가 돼요.</li>
         <li>입구에서 매장 안쪽으로 주동선(기본 1500)을 곧게 비우고, 주동선에 붙은 줄은 1400 집기로 넣어요. 위치가 다르면 '주동선 위치 지정'으로 클릭해서 옮겨요.</li>
         <li>500평 이상은 주동선 2개, 900평 이상은 3개를 자동으로 넣어요('주동선 개수'에서 1~4개로 바꿀 수 있어요). 추가 주동선은 첫 주동선과 나란히 매장 폭을 고르게 나누거나, 교차로 넣을 수 있어요. 나란한 주동선은 두 줄 + 줄 끊는 통로만큼(기둥이 있으면 기둥 두 칸) 떨어뜨려요. 주동선 사이는 같은 길이 줄 2개(가운데 줄 끊는 통로)로 채우고, 양쪽 끝에 모두 GE를 달아요. 위치는 '주동선 위치 지정'에서 차례로 클릭해 옮겨요.</li>
-        <li>통로 폭(곤돌라 사이·벽면~아일랜드·줄 끊는 통로)은 범위로 정해요(기본 1050~1200 · 1400~1600 · 1200~1500. 곤돌라 사이·줄 끊는 통로는 1000 이상·최대 간격 이하, 벽면~아일랜드는 1400~2600 사이에서 정해요). 범위만 정하면 그 안의 값은 자동으로 계산해요. 먼저 최소값으로 촘촘히 놓은 뒤, 남는 폭을 줄 사이 통로와 벽 쪽 간격에 고르게 나눠(예: 1115, 1140) 벽면집기와 중앙 곤돌라 사이가 크게 비지 않게 하고, 벽을 향한 줄 끝은 칸을 늘리거나 줄 끊는 통로를 넓혀 벽에 붙여요. 그래도 벽면과 곤돌라 옆면 사이가 1500을 넘으면 한 줄 안에서도 벽이 먼 쪽 곤돌라만 따로 벽 쪽으로 밀어요. 곤돌라 사이는 최대값을 넘기지 않아서, 공간이 모자라면 1500을 넘는 곳이 남고 화면에 알려줘요. 문 앞·입구·계단 비움 자리는 줄을 끌어당기지 않아요. 주동선은 1200~1600이에요(기본 1500).</li>
+        <li>통로 폭(곤돌라 사이·벽면~아일랜드·줄 끊는 통로)은 범위로 정해요(기본 1050~1200 · 1100~1300 · 1200~1500, 전부 1000 이상, 최대 간격 이하). 범위만 정하면 그 안의 값은 자동으로 계산해요. 먼저 최소값으로 촘촘히 놓은 뒤, 남는 폭을 줄 사이 통로와 벽 쪽 간격에 고르게 나눠(예: 1115, 1140) 벽면집기와 중앙 곤돌라 사이가 크게 비지 않게 하고, 벽을 향한 줄 끝은 칸을 늘리거나 줄 끊는 통로를 넓혀 벽에 붙여요. 그래도 벽면과 곤돌라 옆면 사이가 1500을 넘으면 한 줄 안에서도 벽이 먼 쪽 곤돌라만 따로 벽 쪽으로 밀어요. 곤돌라 사이는 최대값을 넘기지 않아서, 공간이 모자라면 1500을 넘는 곳이 남고 화면에 알려줘요. 문 앞·입구·계단 비움 자리는 줄을 끌어당기지 않아요. 주동선은 1200~1600이에요(기본 1500).</li>
         <li>벽과 중앙 곤돌라 사이는 최소 1000을 띄우고, 벽 쪽으로 향한 아일랜드 끝에는 GE 엔드를 달지 않아요. 벽면 곤돌라가 있는 벽이든, 문 옆이나 유리벽처럼 벽면 곤돌라가 없는 벽이든 똑같아요.</li>
         <li>유리벽(WID·유리·창호 레이어, 문 블록 안의 유리선 포함)도 벽으로 보고 벽면 곤돌라를 붙여요. 자동문 블록이 있으면 그 자리를 입구로 잡아요. 중앙선은 벽으로 보지 않아요.</li>
         <li>입구 앞 2.5m와 다른 문이 열리는 자리는 비워둬요. 문 옆 벽은 문 바로 앞까지 써요.</li>
@@ -197,7 +197,7 @@ window.GFC_STANDALONE=true;
     grid: 50,
     wallH: 26, centerH: 15, highH: 17,
     aisle: 1050, aisleMax: 1200,   // between center runs: packed at the low end, spread up to the high end
-    perim: 1400, perimMax: 1600,   // wall (gondola front) to island, allowed 1400~2600
+    perim: 1100, perimMax: 1300,   // wall (gondola front) to island
     cross: 1200, crossMax: 1500,   // cross aisle between runs in one row
     colInRun: true,     // a column may stand inside a run of gondolas (the run stops flush on each side)
     spread: true,       // spread rows and stretch run ends so no aisle is left wider than its range
@@ -609,9 +609,9 @@ window.GFC_STANDALONE=true;
     opt = Object.assign({}, DEF, opt || {});
     // every aisle width stays between 1000 and the maximum gap (default 1600)
     const MAXG = Math.max(1000, opt.maxGap || 1600), clampG = (v) => Math.min(MAXG, Math.max(1000, v));
-    opt.aisle = clampG(opt.aisle); opt.cross = clampG(opt.cross); const clampW = (v) => Math.min(2600, Math.max(1400, v)); opt.perim = clampW(opt.perim);
+    opt.aisle = clampG(opt.aisle); opt.cross = clampG(opt.cross); opt.perim = clampG(opt.perim);
     // each aisle is a range: the low end packs the floor, the high end is how far it may open up
-    opt.aisleMax = Math.max(opt.aisle, clampG(opt.aisleMax || opt.aisle)); opt.perimMax = Math.max(opt.perim, clampW(opt.perimMax || opt.perim)); opt.crossMax = Math.max(opt.cross, clampG(opt.crossMax || opt.cross));
+    opt.aisleMax = Math.max(opt.aisle, clampG(opt.aisleMax || opt.aisle)); opt.perimMax = Math.max(opt.perim, clampG(opt.perimMax || opt.perim)); opt.crossMax = Math.max(opt.cross, clampG(opt.crossMax || opt.cross));
     if (opt.main) opt.main = Math.min(1600, Math.max(1200, opt.main)); // 주동선 1200~1600
     const GE_W = opt.geSize === 7 ? 725 : 925, GE_N = opt.geSize === 7 ? 7 : 9;
     let g = opt.grid;
@@ -2038,8 +2038,8 @@ function opts() {
   return {
     segs: baseSegs, layerKind: lk,
     wallH: +$("oWallH").value, centerH: +$("oCenH").value, highH: +$("oHighH").value,
-    aisle: num("oAisle", 1050), perim: num("oPerim", 1400), cross: num("oCross", 1200),
-    aisleMax: num("oAisleMax", 1200), perimMax: num("oPerimMax", 1600), crossMax: num("oCrossMax", 1500),
+    aisle: num("oAisle", 1050), perim: num("oPerim", 1100), cross: num("oCross", 1200),
+    aisleMax: num("oAisleMax", 1200), perimMax: num("oPerimMax", 1300), crossMax: num("oCrossMax", 1500),
     maxUnits: Math.max(2, Math.min(15, Math.round(num("oMax", 6)))), orient: $("oOrient").value,
     kiosks: $("oKiosk").value === "auto" ? "auto" : +$("oKiosk").value, ge: $("oGE").checked, geSize: +$("oGESize").value, colAlign: $("oCol").checked, checkout: $("oCo").checked,
     entrance: entranceOverride, floorPoint: floorOverride, mainPoint: mainOverride, mains: $("oMains").value === "auto" ? "auto" : +$("oMains").value, mainsDir: $("oMainsDir").value, mainPoints: extraMains.length ? extraMains : null, paths: paths.length ? paths.map((p) => ({ pts: p.pts, band: p.band })) : null,
@@ -2055,8 +2055,7 @@ const maxGap = () => Math.max(1000, +$("oMaxGap").value || 1600);
 function clampGaps(changed) {
   const mx = maxGap(); const msgs = [];
   GAPS.forEach((id) => {
-    // 벽면~아일랜드 has its own range (1400~2600); the 최대 간격 applies between gondolas
-    const wallGap = id === "oPerim" || id === "oPerimMax", lo = wallGap ? 1400 : 1000, hi = wallGap ? 2600 : mx;
+    const lo = 1000, hi = mx;
     $(id).max = hi;
     const v = +$(id).value;
     if (v < lo) { $(id).value = lo; msgs.push(`최소 ${lo}`); }

@@ -5,7 +5,7 @@
     grid: 50,
     wallH: 26, centerH: 15, highH: 17,
     aisle: 1050, aisleMax: 1200,   // between center runs: packed at the low end, spread up to the high end
-    perim: 1400, perimMax: 1600,   // wall (gondola front) to island, allowed 1400~2600
+    perim: 1100, perimMax: 1300,   // wall (gondola front) to island
     cross: 1200, crossMax: 1500,   // cross aisle between runs in one row
     colInRun: true,     // a column may stand inside a run of gondolas (the run stops flush on each side)
     spread: true,       // spread rows and stretch run ends so no aisle is left wider than its range
@@ -417,9 +417,9 @@
     opt = Object.assign({}, DEF, opt || {});
     // every aisle width stays between 1000 and the maximum gap (default 1600)
     const MAXG = Math.max(1000, opt.maxGap || 1600), clampG = (v) => Math.min(MAXG, Math.max(1000, v));
-    opt.aisle = clampG(opt.aisle); opt.cross = clampG(opt.cross); const clampW = (v) => Math.min(2600, Math.max(1400, v)); opt.perim = clampW(opt.perim);
+    opt.aisle = clampG(opt.aisle); opt.cross = clampG(opt.cross); opt.perim = clampG(opt.perim);
     // each aisle is a range: the low end packs the floor, the high end is how far it may open up
-    opt.aisleMax = Math.max(opt.aisle, clampG(opt.aisleMax || opt.aisle)); opt.perimMax = Math.max(opt.perim, clampW(opt.perimMax || opt.perim)); opt.crossMax = Math.max(opt.cross, clampG(opt.crossMax || opt.cross));
+    opt.aisleMax = Math.max(opt.aisle, clampG(opt.aisleMax || opt.aisle)); opt.perimMax = Math.max(opt.perim, clampG(opt.perimMax || opt.perim)); opt.crossMax = Math.max(opt.cross, clampG(opt.crossMax || opt.cross));
     if (opt.main) opt.main = Math.min(1600, Math.max(1200, opt.main)); // 주동선 1200~1600
     const GE_W = opt.geSize === 7 ? 725 : 925, GE_N = opt.geSize === 7 ? 7 : 9;
     let g = opt.grid;
