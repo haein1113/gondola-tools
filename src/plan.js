@@ -300,7 +300,16 @@
   }
 
   // best module combination for a center run with available length A (sum of modules + POST <= A)
+  // the same lengths come up thousands of times while searching, so answers are remembered
+  const fillMemo = new Map();
   function fillCenter(A, maxUnits) {
+    const mk = Math.floor(A) + "|" + maxUnits;
+    if (fillMemo.has(mk)) { const m = fillMemo.get(mk); return m ? m.slice() : null; }
+    const r = fillCenter0(Math.floor(A), maxUnits);
+    if (fillMemo.size > 200000) fillMemo.clear();
+    fillMemo.set(mk, r); return r ? r.slice() : null;
+  }
+  function fillCenter0(A, maxUnits) {
     let best = null;
     for (let n = 1; n <= maxUnits; n++) for (let a = 0; a <= n; a++) for (let b = 0; a + b <= n; b++) {
       const c = n - a - b, sum = 900 * a + 700 * b + 600 * c;
@@ -1225,6 +1234,9 @@
       return out;
     };
     const zoneBest = (hz, zone, phStep, puStep) => {
+      // the coarse pass (used to pick where to split the floor) skips the two extra searches below;
+      // the final pass on the chosen layout runs them
+      const coarse = phStep >= 250;
       const U0 = hz ? G.x0 : G.y0;
       const crossing = allSpines.filter((sp) => (hz ? !sp.alongX : sp.alongX)).map((sp) => [sp.lo, sp.hi]);
       const su = crossing.length ? crossing : null;
@@ -1234,7 +1246,7 @@
       const pz = pitchOf(hz), rg = RG[hz];
       const phs = []; if (rg) phs.push((((rg.anchor - CEN_D / 2 - (hz ? G.y0 : G.x0)) % pz) + pz) % pz); else for (let ph = 0; ph < pz; ph += phStep) phs.push(ph);
       // also try a row straight through each standing column (the run then passes it, flush on both sides)
-      if (!rg && opt.colInRun !== false) {
+      if (!rg && !coarse && opt.colInRun !== false) {
         let added = 0;
         for (const cc of colGrid.cols) {
           if (added >= 8) break;
@@ -1268,7 +1280,7 @@
       };
       best = search(false);
       // a row more when the wall gap may shrink to 1000 → take that layout (only then)
-      if (relaxOn) {
+      if (relaxOn && !coarse) {
         // rows counted per stretch: the same row line on the two sides of a 주동선 counts twice
         const nRows = (b) => (b ? new Set(b.rs.map((r) => { const m = r.st + r.runLen / 2; return Math.round(r.v / 10) + "|" + (su ? su.map(([l, h2]) => (m < l ? 0 : m > h2 ? 2 : 1)).join("") : ""); })).size : 0);
         const bl = search(true);
@@ -1300,7 +1312,8 @@
           }
         }
       }
-      if (bestMix && bestMix.sc > bestC.sc) {
+      // coarse scores leave out the extra searches, so a split that comes close is refined and compared in full
+      if (bestMix && bestMix.sc > bestC.sc * 0.97) {
         // refine the two zones with the full search
         const b1 = zoneBest(bestMix.o1, bestMix.z1, 100, 150), b2 = zoneBest(bestMix.o2, bestMix.z2, 100, 150);
         if (b1.sc + b2.sc > bestC.sc) bestC = { sc: b1.sc + b2.sc, rs: b1.rs.concat(b2.rs), horizontal: bestMix.o1, mixed: true, split: bestMix };
@@ -1338,11 +1351,11 @@
       const overlapsRun = (r2, self) => { const a = rectOf(r2); for (const o of rs) { if (o === r2 || self.includes(o)) continue; const b = rectOf(o); if (a[0] < b[2] - 1 && b[0] < a[2] - 1 && a[1] < b[3] - 1 && b[1] < a[3] - 1) return true; } return false; };
       // free distance from a point on a run's edge, along world direction (dx,dy): to a wall/fixture, the 주동선
       // (or a column / band), another run, or open floor beyond 8 m
-      const cast = (x, y, dx, dy, self) => {
+      const cast = (x, y, dx, dy, self, cands) => {
         let best = { d: 8000, t: "open" };
-        for (const o of rs) {
+        for (const [o, rc] of cands || rs.map((o2) => [o2, rectOf(o2)])) {
           if (self.includes(o)) continue;
-          const [x0, y0, x1, y1] = rectOf(o);
+          const [x0, y0, x1, y1] = rc;
           if (dx) { if (y > y0 && y < y1) { const d = dx > 0 ? x0 - x : x - x1; if (d >= -1 && d < best.d) best = { d: Math.max(0, d), t: "run", o }; } }
           else { if (x > x0 && x < x1) { const d = dy > 0 ? y0 - y : y - y1; if (d >= -1 && d < best.d) best = { d: Math.max(0, d), t: "run", o }; } }
         }
@@ -1387,10 +1400,16 @@
       const lim = { wall: [opt.perim, Math.max(opt.perim, Math.min(opt.perimMax, opt.wallSideMax || 1500))], run: [opt.aisle, opt.aisleMax], open: [0, Infinity], spine: [0, 0], res: [opt.perim, Infinity] };
       const sideGap = (grp, sg) => {
         let best = null;
+        // only runs inside the strip this side of the row can be hit (speed: big stores have hundreds of runs)
+        let u0 = Infinity, u1 = -Infinity; const hz = grp[0].hz, v0 = Math.min(...grp.map((r2) => r2.v)), v1 = Math.max(...grp.map((r2) => r2.v)) + CEN_D;
+        for (const r2 of grp) { u0 = Math.min(u0, r2.st); u1 = Math.max(u1, r2.st + r2.runLen); }
+        const w0 = sg < 0 ? v0 - 8100 : v1 - 1, w1 = sg < 0 ? v0 + 1 : v1 + 8100;
+        const cands = [];
+        for (const o of rs) { if (grp.includes(o)) continue; const rc = rectOf(o); const [a0, a1, b0, b1] = hz ? [rc[0], rc[2], rc[1], rc[3]] : [rc[1], rc[3], rc[0], rc[2]]; if (a1 > u0 && a0 < u1 && b1 > w0 && b0 < w1) cands.push([o, rc]); }
         for (const r2 of grp) {
           const ve = sg < 0 ? r2.v : r2.v + CEN_D;
           for (let u = r2.st + 150; u <= r2.st + r2.runLen - 150; u += 300) {
-            const q = r2.hz ? cast(u, ve, 0, sg, grp) : cast(ve, u, sg, 0, grp);
+            const q = r2.hz ? cast(u, ve, 0, sg, grp, cands) : cast(ve, u, sg, 0, grp, cands);
             if (!best || q.d < best.d) best = q;
           }
         }
