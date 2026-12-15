@@ -1,0 +1,10 @@
+{
+  // Cloudflare Workers 정적 사이트 설정: site 폴더의 HTML을 그대로 내보냄 (서버 코드 없음)
+  "name": "gondola-tools",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./site",
+    // /planner → planner.html, /facecount → facecount.html
+    "html_handling": "auto-trailing-slash"
+  }
+}
