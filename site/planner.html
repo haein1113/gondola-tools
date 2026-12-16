@@ -640,6 +640,7 @@ window.GFC_STANDALONE=true;
     const bandOn = (p, k) => { const q = p.pts || p; return p.band != null ? !!p.band : k === 0 && q.length === 2; };
     if (!o.paths || !o.paths.length || o.keepBand || !o.paths.some(bandOn)) return plan0(dxf, opt);
     const withB = plan0(dxf, Object.assign({}, o));
+    if (!withB.notes.some((n) => n.includes("띠가 들어갈 자리가 없어서"))) return withB; // the band fits: as asked
     let noB = null;
     try { noB = plan0(dxf, Object.assign({}, o, { paths: o.paths.map((p) => Object.assign({}, p.pts ? p : { pts: p }, { band: false })) })); } catch (e) { return withB; }
     if (noB.totals.total > withB.totals.total) {
@@ -1152,7 +1153,7 @@ window.GFC_STANDALONE=true;
           const x = G.cx(i), y = G.cy(j);
           if (P2.some((o) => inSeg(x, y, o, h))) kill(j * G.W + i);
         }
-        const A0 = A.slice();
+        const A0 = A.slice(); HEAD_A = A0;
         if (head) {
           // place the band columns first, then take only the floor they cover (and the aisle in front of them):
           // where no band column fits (a wall right after the 주동선 end), the floor stays for normal rows
@@ -1858,7 +1859,9 @@ window.GFC_STANDALONE=true;
       for (const seed of rs) {
         if (used.has(seed)) continue;
         // the stack: same direction, same start and length (±50), one aisle apart
-        const same = (o) => o.hz === seed.hz && !!o.band === !!seed.band && Math.abs(o.st - seed.st) <= 50 && Math.abs(o.runLen - seed.runLen) <= 50 && o.mods.length === seed.mods.length;
+        // the stack: same direction, lying mostly over the same stretch (a row nudged by a column still counts)
+        const ov = (a2, b2) => Math.min(a2.st + a2.runLen, b2.st + b2.runLen) - Math.max(a2.st, b2.st);
+        const same = (o) => o.hz === seed.hz && !!o.band === !!seed.band && Math.abs(o.runLen - seed.runLen) <= 1000 && ov(o, seed) >= 0.8 * Math.min(o.runLen, seed.runLen);
         const st = [seed]; let grew = true;
         while (grew) { grew = false; for (const o of rs) if (!st.includes(o) && same(o) && st.some((q) => Math.abs(q.v - o.v) <= CEN_D + opt.aisleMax + 60)) { st.push(o); grew = true; } }
         st.forEach((o) => used.add(o));
@@ -1877,12 +1880,24 @@ window.GFC_STANDALONE=true;
         if (span < (n + 1) * CEN_D + n * opt.aisle) continue;
         // n+1 rows spread evenly over the span (aisle no wider than its maximum; leftover stays at the ends)
         const aisle = Math.min(opt.aisleMax, (span - (n + 1) * CEN_D) / n), total = (n + 1) * CEN_D + n * aisle, v0 = lo + (span - total) / 2;
-        const pos = []; for (let k = 0; k <= n; k++) pos.push(Math.round((v0 + k * (CEN_D + aisle)) / 5) * 5);
-        if (opt.debug) console.log('  pos', pos.join(','), pos.map((v) => bandFree(hz, u0, u1, v, others) ? 'ok' : 'X').join(','), pos.map((v) => { let bad = 0; for (let u = u0 + 25; u < u1; u += 50) for (let w = v + 25; w < v + CEN_D; w += 50) if (!cellOK(hz, u, w)) bad++; return bad; }).join(','));
-        if (!pos.every((v) => bandFree(hz, u0, u1, v, others))) continue;
-        st.forEach((o, k) => { o.v = pos[k]; });
-        const add = Object.assign({}, st[st.length - 1], { v: pos[n], mods: st[st.length - 1].mods.slice() });
-        rs.push(add); stackAdded++;
+        // even spacing; each row takes a shape from the stack (most common first) that is free at its place — a row
+        // next to a column keeps the shifted shape it had — and the stack may slide a little within the spare
+        const key = (o) => Math.round(o.st / 50) + "|" + Math.round(o.runLen / 50);
+        const cnt = {}; st.forEach((o) => { cnt[key(o)] = (cnt[key(o)] || 0) + 1; });
+        const shapes = []; st.slice().sort((a2, b2) => cnt[key(b2)] - cnt[key(a2)]).forEach((o) => { if (!shapes.some((q) => key(q) === key(o))) shapes.push(o); });
+        const slack = (span - total) / 2;
+        let plan2 = null;
+        for (const sh of [0, -25, 25, -50, 50, -75, 75, -100, 100, -150, 150, -200, 200]) {
+          if (Math.abs(sh) > slack + 0.1) continue;
+          const pp = []; for (let k = 0; k <= n; k++) pp.push(Math.round((v0 + sh + k * (CEN_D + aisle)) / 5) * 5);
+          const pick = pp.map((v) => shapes.find((q) => bandFree(hz, q.st, q.st + q.runLen, v, others)) || null);
+          if (pick.every(Boolean)) { plan2 = { pp, pick }; break; }
+        }
+        if (opt.debug) console.log('  restack', plan2 ? 'ok ' + plan2.pp.join(',') : 'no fit');
+        if (!plan2) continue;
+        const fields = (q) => ({ st: q.st, runLen: q.runLen, mods: q.mods.slice(), geS: q.geS, geE: q.geE, useGE: q.useGE });
+        st.forEach((o, k) => Object.assign(o, fields(plan2.pick[k]), { v: plan2.pp[k] }));
+        rs.push(Object.assign({}, plan2.pick[n], fields(plan2.pick[n]), { v: plan2.pp[n] })); stackAdded++;
       }
     }
     if (bestC) {
