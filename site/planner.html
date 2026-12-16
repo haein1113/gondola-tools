@@ -133,6 +133,7 @@ ul.rules{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
         <label class="f">벽면 높이<select id="oWallH"><option value="14">1400</option><option value="15">1500</option><option value="16">1600</option><option value="17">1700</option><option value="18">1800</option><option value="19">1900</option><option value="20">2000</option><option value="21">2100</option><option value="22">2200</option><option value="23">2300</option><option value="24">2400</option><option value="25">2500</option><option value="26" selected>2600</option></select></label>
         <label class="f">중앙 높이<select id="oCenH"><option value="13">1300</option><option value="14">1400</option><option value="15" selected>1500</option><option value="16">1600</option><option value="17">1700</option></select></label><label class="f">벽면집기 옆 중앙 높이<select id="oHighH"><option value="13">1300</option><option value="14">1400</option><option value="15">1500</option><option value="16">1600</option><option value="17" selected>1700</option></select></label>
         <label class="f">최대 간격 (mm)<input type="number" id="oMaxGap" value="1600" min="1000" max="4000" step="10"></label>
+        <label class="f" title="입구(입구 표시 지점)에서 이 반지름 안에는 곤돌라를 두지 않아요. 전실이 있는 입구는 1000~1200이면 충분해요.">입구 앞 비움 (mm)<input type="number" id="oEntClear" value="2500" min="0" max="5000" step="100"></label>
         <label class="f">주동선 폭 (1200~1600)<input type="number" id="oMain" value="1500" min="1200" max="1600" step="10"></label>
         <label class="f">주동선 옆 높이<select id="oMainH"><option value="13">1300</option><option value="14" selected>1400</option><option value="15">1500</option><option value="16">1600</option><option value="17">1700</option></select></label>
         <label class="f">주동선 개수<select id="oMains"><option value="auto" selected>자동 (500평↑ 2개, 900평↑ 3개)</option><option value="1">1개</option><option value="2">2개</option><option value="3">3개</option><option value="4">4개</option></select></label>
@@ -149,7 +150,7 @@ ul.rules{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
         <label class="chk"><input type="checkbox" id="oGE" checked>중앙 끝에 GE 엔드</label>
         <label class="chk"><input type="checkbox" id="oWallAuto" checked>벽 쪽 간격 자동 줄이기 (한 줄 더 들어가면 1000까지)</label>
         <label class="chk"><input type="checkbox" id="oCol" checked>기둥 줄에 맞추기</label>
-        <label class="chk" title="매장 안 기둥과 곤돌라는 딱 붙이거나 1000 이상 띄워요. 기둥에 붙은 곤돌라 줄은 기둥까지 포함해 한 줄 최대 길이를 넘지 않아요."><input type="checkbox" id="oColRule" checked>기둥 간격 지키기 (붙이거나 1000↑)</label>
+        <label class="chk" title="매장 안 기둥과 곤돌라는 딱 붙이거나 900 이상 띄워요. 기둥에 붙은 곤돌라 줄은 기둥까지 포함해 한 줄 최대 길이를 넘지 않아요."><input type="checkbox" id="oColRule" checked>기둥 간격 지키기 (붙이거나 900↑)</label>
         <label class="chk"><input type="checkbox" id="oAttach" checked>벽 쪽 끝은 엔드 없이</label>
         <label class="chk"><input type="checkbox" id="oCo" checked>계산대 넣기</label>
       </div>
@@ -206,7 +207,7 @@ window.GFC_STANDALONE=true;
     floorPoint: null,   // {x,y} pick sales floor
     gapClose: 2000,     // close wall gaps up to this width when finding the floor
   };
-  const WALL_D = 470, CEN_D = 890, GE_D = 470;
+  const WALL_D = 470, CEN_D = 890, GE_D = 470, WALL_END = 30; // wall runs: 0~30 left at each end
 
   // ---------- geometry extraction ----------
   const DOOR_RE = /door|도어|출입문|방화문|자동문|^문$/i;
@@ -632,7 +633,23 @@ window.GFC_STANDALONE=true;
     return out;
   }
 
+  // a band at the 주동선's end is only kept when it doesn't cost faces: where the end has no room (a wall or
+  // stairs right there) the band is squeezed in and leaves empty floor round it — then the layout goes without it
   function plan(dxf, opt) {
+    const o = opt || {};
+    const bandOn = (p, k) => { const q = p.pts || p; return p.band != null ? !!p.band : k === 0 && q.length === 2; };
+    if (!o.paths || !o.paths.length || o.keepBand || !o.paths.some(bandOn)) return plan0(dxf, opt);
+    const withB = plan0(dxf, Object.assign({}, o));
+    let noB = null;
+    try { noB = plan0(dxf, Object.assign({}, o, { paths: o.paths.map((p) => Object.assign({}, p.pts ? p : { pts: p }, { band: false })) })); } catch (e) { return withB; }
+    if (noB.totals.total > withB.totals.total) {
+      noB.notes.unshift(`주동선 끝에 띠를 넣으면 면수가 ${withB.totals.total}면으로 줄어서(띠 없이 ${noB.totals.total}면), 띠 없이 배치했어요. 주동선 끝에 띠가 들어갈 여유가 없어 주변에 빈 공간이 생기기 때문이에요.`);
+      noB.bandDropped = true;
+      return noB;
+    }
+    return withB;
+  }
+  function plan0(dxf, opt) {
     opt = Object.assign({}, DEF, opt || {});
     // every aisle width stays between 1000 and the maximum gap (default 1600)
     const MAXG = Math.max(1000, opt.maxGap || 1600), clampG = (v) => Math.min(MAXG, Math.max(1000, v));
@@ -687,6 +704,10 @@ window.GFC_STANDALONE=true;
     const C = new Uint8Array(G.N); for (let i = 0; i < G.N; i++) C[i] = lab[i] === main.id ? 1 : 0;
     const dC = edt(G, C);
     const S = new Uint8Array(G.N); for (let i = 0; i < G.N; i++) S[i] = (F[i] && dC[i] <= er + 1) ? 1 : 0;
+    // eroding and growing back rounds the floor off in every corner (wall meets a column or a jog) by ~300 along the
+    // wall: for wall gondolas only, the floor is grown once more, a little, so they reach the corner
+    const SW = (() => { const d = edt(G, S), back = Math.round(300 / g), o = new Uint8Array(G.N); for (let i = 0; i < G.N; i++) o[i] = S[i] || (F[i] && d[i] <= back) ? 1 : 0; return o; })();
+    const inSW = (x, y) => { const i = G.ix(x), j = G.iy(y); return i >= 0 && j >= 0 && i < G.W && j < G.H && SW[j * G.W + i] === 1; };
     const area = S.reduce((a, v) => a + v, 0) * g * g / 1e6;
 
     const inS = (x, y) => { const i = G.ix(x), j = G.iy(y); return i >= 0 && j >= 0 && i < G.W && j < G.H && S[j * G.W + i] === 1; };
@@ -922,7 +943,7 @@ window.GFC_STANDALONE=true;
       for (const sd of [1, -1]) {
         const nx = -uy * sd, ny = ux * sd;
         let hit = 0, tot = 0;
-        for (let t = 100; t < L - 100; t += 200) { tot++; if (inS(s.x1 + ux * t + nx * 200, s.y1 + uy * t + ny * 200)) hit++; }
+        for (let t = 100; t < L - 100; t += 200) { tot++; if (inSW(s.x1 + ux * t + nx * 200, s.y1 + uy * t + ny * 200)) hit++; }
         if (tot && hit / tot > 0.3) cand2.push({ s, L, ux, uy, nx, ny });
       }
     }
@@ -940,13 +961,13 @@ window.GFC_STANDALONE=true;
             if (i < 0 || j < 0 || i >= G.W || j >= G.H || occ[k]) { ok = false; break; }
             // short marks drawn on the wall face (window frame ticks, sills) up to 200 deep don't block a gondola;
             // anything deeper (a column) does
-            if (dd < 200) { if (!S[k] && !O[k]) { ok = false; break; } }
-            else if (!S[k] || O[k]) { ok = false; break; }
+            if (dd < 200) { if (!SW[k] && !O[k]) { ok = false; break; } }
+            else if (!SW[k] || O[k]) { ok = false; break; }
           }
         }
         if (ok) { // need aisle in front
           let a = 0, n = 0;
-          for (let dd = WALL_D + 100; dd <= WALL_D + 900; dd += 200) { n++; if (inS(s.x1 + ux * (t + step / 2) + nx * dd, s.y1 + uy * (t + step / 2) + ny * dd)) a++; }
+          for (let dd = WALL_D + 100; dd <= WALL_D + 900; dd += 200) { n++; if (inSW(s.x1 + ux * (t + step / 2) + nx * dd, s.y1 + uy * (t + step / 2) + ny * dd)) a++; }
           ok = a === n;
         }
         okAt.push(ok);
@@ -959,10 +980,12 @@ window.GFC_STANDALONE=true;
         const a = i * step, len = (j - i) * step;
         i = j;
         if (len < 650 + 50) continue;
-        const fit = fitWall(len, [900, 700, 600], false);
+        // the run fills the stretch leaving 0~30 at each end (WALL_END); what can't be filled goes to the far end
+        const fit = fitWall(len, [900, 700, 600], false, 0);
         if (!fit) continue;
         const run = { units: [], len };
-        let t = a;
+        const spare = len - fit.length, lead = Math.min(WALL_END, Math.max(0, spare / 2));
+        let t = a + lead;
         fit.mods.forEach((m, k) => {
           if (k) t += fit.joints[k - 1] ? POST : 0;
           const cc = t + POST / 2 + m / 2, dep = WALL_D / 2;
@@ -977,9 +1000,9 @@ window.GFC_STANDALONE=true;
             for (let j = Math.max(0, G.iy(y0)); j <= Math.min(G.H - 1, G.iy(y1)); j++) for (let i = Math.max(0, G.ix(x0)); i <= Math.min(G.W - 1, G.ix(x1)); i++) if (inPoly(G.cx(i), G.cy(j), q)) wallCell[j * G.W + i] = 1; }
           t += m;
         });
-        const end = t + POST, left = len - end;
-        if (opt.mukt && left > 50 + 1) {
-          const m0 = a + end, m1 = a + len - 50;
+        const end = t + POST, left = a + len - end;
+        if (opt.mukt && left > WALL_END + 1) {
+          const m0 = end, m1 = a + len - WALL_END;
           const pts = [[m0, 10], [m1, 10], [m1, 10 + WALL_D], [m0, 10 + WALL_D]].map(([tt, dd]) => ({ x: s.x1 + ux * tt + nx * dd, y: s.y1 + uy * tt + ny * dd }));
           mukt.push({ pts, w: m1 - m0 }); markPoly(pts, 1);
         }
@@ -1030,6 +1053,7 @@ window.GFC_STANDALONE=true;
     for (let i = 0; i < G.N; i++) A[i] = dB[i] >= pr && !colM[i] ? 1 : 0;
     // cells taken away for a 주동선 / band; the relaxed mask (wall gap down to 1000) keeps them away too
     const Kill = new Uint8Array(G.N); const kill = (k) => { A[k] = 0; Kill[k] = 1; };
+    let HEAD_A = null; // the floor the band at the 주동선's end was laid on (before the band area was set aside)
     // band columns: each keeps the band's front line (hd.start) and runs back toward the wall
     const fillHead = (hd, alongX, c, A0) => {
         const fitsR = (x, lo2, hi2) => {
@@ -1294,7 +1318,7 @@ window.GFC_STANDALONE=true;
           if (tt > x.lo - g / 2 && tt < x.hi + g / 2) kill(j * G.W + i);
         }
       }
-      const A0 = A.slice();
+      const A0 = A.slice(); HEAD_A = A0;
       // head band: the whole stretch where the 주동선 ends gets runs of the same length and direction as the
       // head run (along the 주동선 axis, GE facing back toward the entrance); a cross aisle separates it
       const bandEdge = headStart != null ? headStart - dir * opt.main : null; // the band is fronted by an aisle as wide as the 주동선
@@ -1763,7 +1787,7 @@ window.GFC_STANDALONE=true;
     // ---- columns standing in the floor (measured on finished layouts: a run either touches a column, ≤200,
     // or keeps an aisle, ≥1000 — nothing in between) and a column inside a run counts toward the run's length ----
     if (bestC && opt.colRules !== false && bestC.rs.length) {
-      const CG = opt.colGap || 1000, FLUSH = 200;
+      const CG = opt.colGap || 900, FLUSH = 200; // finished layouts: flush, or 840+ (a run beside a column ~900 off leaves the aisle usable)
       const freeCol = (c) => { // not standing against a wall (a pilaster is part of the wall)
         const i0 = Math.max(0, G.ix(c.x0 - 350)), i1 = Math.min(G.W - 1, G.ix(c.x1 + 350)), j0 = Math.max(0, G.iy(c.y0 - 350)), j1 = Math.min(G.H - 1, G.iy(c.y1 + 350));
         for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * G.W + i; if (!colM[k] && (!S[k] || O[k])) return false; }
@@ -1814,6 +1838,53 @@ window.GFC_STANDALONE=true;
       const n0 = rs.length; bestC.rs = rs.filter((r2) => !r2.dead);
       if (fixed && opt.debug) console.log("colRules fixed", fixed, "dropped", n0 - bestC.rs.length);
     }
+    // ---- a stack of equal rows with room left at both ends: lay it out again with one row more ----
+    // (rows share one spacing across a zone; set by another part of the floor, a stack can be left with ~2 m spare at
+    // each end where one more row fits at the minimum aisle / wall gap)
+    let stackAdded = 0;
+    if (bestC && opt.restack !== false && bestC.rs.length) {
+      const M = relaxOn ? getAlo() : A;
+      const rs = bestC.rs;
+      const R = (r2) => { const u0 = r2.st, u1 = r2.st + r2.runLen, v0 = r2.v, v1 = r2.v + CEN_D; return r2.hz ? [u0, v0, u1, v1] : [v0, u0, v1, u1]; };
+      let MM = M;
+      const cellOK = (hz, u, v) => { const x = hz ? u : v, y = hz ? v : u, i = G.ix(x), j = G.iy(y); return i >= 0 && j >= 0 && i < G.W && j < G.H && MM[j * G.W + i] === 1; };
+      // the v-band [v, v + CEN_D] is free over the stack's u range (mask + no other run within an aisle)
+      const bandFree = (hz, u0, u1, v, others) => {
+        for (let u = u0 + 25; u < u1; u += 50) for (let w = v + 25; w < v + CEN_D; w += 50) if (!cellOK(hz, u, w)) return false;
+        const a = hz ? [u0, v - opt.aisle + 1, u1, v + CEN_D + opt.aisle - 1] : [v - opt.aisle + 1, u0, v + CEN_D + opt.aisle - 1, u1];
+        return !others.some((o) => { const b = R(o); return a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]; });
+      };
+      const used = new Set();
+      for (const seed of rs) {
+        if (used.has(seed)) continue;
+        // the stack: same direction, same start and length (±50), one aisle apart
+        const same = (o) => o.hz === seed.hz && !!o.band === !!seed.band && Math.abs(o.st - seed.st) <= 50 && Math.abs(o.runLen - seed.runLen) <= 50 && o.mods.length === seed.mods.length;
+        const st = [seed]; let grew = true;
+        while (grew) { grew = false; for (const o of rs) if (!st.includes(o) && same(o) && st.some((q) => Math.abs(q.v - o.v) <= CEN_D + opt.aisleMax + 60)) { st.push(o); grew = true; } }
+        st.forEach((o) => used.add(o));
+        if (st.length < 2) continue;
+        MM = seed.band && HEAD_A ? HEAD_A : M;
+        st.sort((a, b) => a.v - b.v);
+        const hz = seed.hz, u0 = Math.min(...st.map((o) => o.st)), u1 = Math.max(...st.map((o) => o.st + o.runLen));
+        const others = rs.filter((o) => !st.includes(o));
+        // free room below the lowest and above the highest row
+        let lo = st[0].v, hi = st[st.length - 1].v + CEN_D;
+        while (lo - 50 >= 0 && bandFree(hz, u0, u1, lo - 50 - CEN_D + CEN_D, others) && (() => { for (let u = u0 + 25; u < u1; u += 50) if (!cellOK(hz, u, lo - 25)) return false; return true; })()) lo -= 50;
+        while ((() => { for (let u = u0 + 25; u < u1; u += 50) if (!cellOK(hz, u, hi + 25)) return false; return true; })() && !others.some((o) => { const b = R(o), a = hz ? [u0, hi, u1, hi + 50 + opt.aisle] : [hi, u0, hi + 50 + opt.aisle, u1]; return a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]; })) hi += 50;
+        lo += 25; hi -= 25; // stay off the cell edges
+        const n = st.length, span = hi - lo;
+        if (opt.debug) console.log('stack', hz ? 'h' : 'v', n, 'u', Math.round(u0), Math.round(u1), 'v', Math.round(st[0].v), Math.round(st[n - 1].v), 'lo/hi', Math.round(lo), Math.round(hi), 'need', (n + 1) * CEN_D + n * opt.aisle, 'span', Math.round(span));
+        if (span < (n + 1) * CEN_D + n * opt.aisle) continue;
+        // n+1 rows spread evenly over the span (aisle no wider than its maximum; leftover stays at the ends)
+        const aisle = Math.min(opt.aisleMax, (span - (n + 1) * CEN_D) / n), total = (n + 1) * CEN_D + n * aisle, v0 = lo + (span - total) / 2;
+        const pos = []; for (let k = 0; k <= n; k++) pos.push(Math.round((v0 + k * (CEN_D + aisle)) / 5) * 5);
+        if (opt.debug) console.log('  pos', pos.join(','), pos.map((v) => bandFree(hz, u0, u1, v, others) ? 'ok' : 'X').join(','), pos.map((v) => { let bad = 0; for (let u = u0 + 25; u < u1; u += 50) for (let w = v + 25; w < v + CEN_D; w += 50) if (!cellOK(hz, u, w)) bad++; return bad; }).join(','));
+        if (!pos.every((v) => bandFree(hz, u0, u1, v, others))) continue;
+        st.forEach((o, k) => { o.v = pos[k]; });
+        const add = Object.assign({}, st[st.length - 1], { v: pos[n], mods: st[st.length - 1].mods.slice() });
+        rs.push(add); stackAdded++;
+      }
+    }
     if (bestC) {
       // runs close to wall gondolas (and not on the 주동선) are the high ones
       const dW = edt(G, wallCell);
@@ -1829,6 +1900,7 @@ window.GFC_STANDALONE=true;
         return false;
       };
       bestC.rs.forEach((r2) => { r2.high = nearWallG(r2); });
+      var halfCols = 0;
       for (const r2 of bestC.rs) {
         const hz = r2.hz;
         const P = (u, v) => hz ? { x: u, y: v } : { x: v, y: u };
@@ -1873,10 +1945,62 @@ window.GFC_STANDALONE=true;
           u.ins = { x: c.x - u.nx * GE_D / 2, y: c.y - u.ny * GE_D / 2, rot: Math.atan2(u.ny, u.nx) * 180 / Math.PI + 90 };
           if (run.main) u.main = true; if (r2.high && !run.main) u.high = true; units.push(u); run.units.push(u);
         }
+        // a column covering one side of the run's end: the other side goes on with a one-sided GE-6 (faces out,
+        // its back against the column) — real layouts tuck the column in like that
+        if (opt.halfCol !== false && !r2.band) for (const sgn of [1, -1]) {
+          if (sgn > 0 ? r2.geE : r2.geS) continue;
+          const ue = sgn > 0 ? r2.st + r2.runLen : r2.st;
+          // the neighbouring rows' ends on this side: the GE is as long as it takes to line up with them
+          const ends = bestC.rs.filter((o) => o !== r2 && o.hz === hz && Math.abs(o.v - r2.v) <= 2 * (CEN_D + opt.aisleMax) + 50)
+            .map((o) => (sgn > 0 ? o.st + o.runLen : o.st)).filter((e) => sgn * (e - ue) > 100 && sgn * (e - ue) < 1100);
+          const target = ends.length ? ends.sort((a, b) => a - b)[ends.length >> 1] : null;
+          let placed = false;
+          for (const c of colGrid.cols) {
+            if (placed) break;
+            const cu0 = hz ? c.x0 : c.y0, cu1 = hz ? c.x1 : c.y1, cv0 = hz ? c.y0 : c.x0, cv1 = hz ? c.y1 : c.x1;
+            // the column starts right at the run's end
+            const near = sgn > 0 ? cu0 - ue : ue - cu1; if (near < -50 || near > 200) continue;
+            const v0 = r2.v, v1 = r2.v + CEN_D;
+            let side = 0; // -1: free half at v0 (column above), +1: free half at v1
+            if (cv0 >= v0 + GE_D - 30 && cv0 < v1 && cv1 > v1 - 50) side = -1;
+            else if (cv1 <= v1 - GE_D + 30 && cv1 > v0 && cv0 < v0 + 50) side = 1;
+            if (!side) continue;
+            const g0 = side < 0 ? v0 : v1 - GE_D, g1 = g0 + GE_D;
+            // GE-9 / 7 / 6: the longest that fits and doesn't run past the neighbours' end (without neighbours:
+            // no longer than the column)
+            const lim = target != null ? Math.abs(target - ue) + 60 : (sgn > 0 ? cu1 - ue : ue - cu0) + 100;
+            for (const HW of [925, 725, 625]) {
+              if (HW > lim) continue;
+              const s0 = Math.min(ue, ue + sgn * HW), s1 = Math.max(ue, ue + sgn * HW);
+              let ok = true;
+              for (let t = s0 + 25; t < s1 && ok; t += 50) for (let w = g0 + 25; w < g1 && ok; w += 50) {
+                const q = P(t, w), i = G.ix(q.x), j = G.iy(q.y);
+                if (i < 0 || j < 0 || i >= G.W || j >= G.H) { ok = false; break; }
+                const k = j * G.W + i;
+                if (q.x > c.x0 + 10 && q.x < c.x1 - 10 && q.y > c.y0 + 10 && q.y < c.y1 - 10) { ok = false; break; }
+                if (!(A[k] || colM[k])) ok = false;
+              }
+              const ra = P(s0, g0), rb = P(s1, g1), bx0 = Math.min(ra.x, rb.x) + 10, bx1 = Math.max(ra.x, rb.x) - 10, by0 = Math.min(ra.y, rb.y) + 10, by1 = Math.max(ra.y, rb.y) - 10;
+              if (!ok || units.some((u) => { const xs = u.pts.map((p) => p.x), ys = u.pts.map((p) => p.y); return Math.min(...xs) < bx1 && Math.max(...xs) > bx0 && Math.min(...ys) < by1 && Math.max(...ys) > by0; })) continue;
+              const cc = P((s0 + s1) / 2, (g0 + g1) / 2);
+              const nv = side < 0 ? -1 : 1; // faces out of the run's side, away from the column
+              const nx = hz ? 0 : nv, ny = hz ? nv : 0;
+              const u = { code: `GE-${HW === 925 ? 9 : HW === 725 ? 7 : 6}-${H}`, kind: "ge", cx: cc.x, cy: cc.y, w: HW, d: GE_D, faces: 1, half: true };
+              u.nx = nx; u.ny = ny; u.rot = Math.atan2(ny, nx) * 180 / Math.PI - 90; u.pts = rect(cc.x, cc.y, -ny, nx, HW, GE_D);
+              u.ins = { x: cc.x - nx * GE_D / 2, y: cc.y - ny * GE_D / 2, rot: Math.atan2(ny, nx) * 180 / Math.PI + 90 };
+              if (run.main) u.main = true; if (r2.high && !run.main) u.high = true;
+              units.push(u); run.units.push(u); halfCols++; placed = true;
+              break;
+            }
+          }
+        }
         centerRuns.push(run);
       }
     }
 
+    if (opt.debug && typeof halfCols !== "undefined") console.log("halfCols", halfCols);
+    if (stackAdded) notes.push(`같은 길이 줄이 모인 곳 ${stackAdded}곳은 양끝에 남는 공간을 모아 줄을 하나 더 넣었어요(줄 간격을 고르게 다시 맞춤).`);
+    if (typeof halfCols !== "undefined" && halfCols) notes.push(`기둥이 중앙 곤돌라 끝의 한쪽만 막는 곳 ${halfCols}곳은, 다른 쪽에 편면 GE(옆 줄 끝에 맞춰 GE-9/7/6)를 기둥 옆에 붙여 넣었어요.`);
     const wallFaces = units.filter((u) => u.kind === "wall").reduce((a, u) => a + u.faces, 0);
     const centerFaces = units.filter((u) => u.kind !== "wall").reduce((a, u) => a + u.faces, 0);
     return {
@@ -2210,7 +2334,7 @@ function opts() {
     maxUnits: Math.max(2, Math.min(15, Math.round(num("oMax", 6)))), orient: $("oOrient").value,
     kiosks: $("oKiosk").value === "auto" ? "auto" : +$("oKiosk").value, ge: $("oGE").checked, geSize: +$("oGESize").value, colAlign: $("oCol").checked, colRules: $("oColRule").checked, checkout: $("oCo").checked, wallAuto: $("oWallAuto").checked,
     entrance: entranceOverride, floorPoint: floorOverride, mainPoint: mainOverride, mains: $("oMains").value === "auto" ? "auto" : +$("oMains").value, mainsDir: $("oMainsDir").value, mainPoints: extraMains.length ? extraMains : null, paths: paths.length ? paths.map((p) => ({ pts: p.pts, band: p.band })) : null,
-    main: Math.min(1600, Math.max(1200, num("oMain", 1500))), maxGap: maxGap(), attach: $("oAttach").checked, mainH: +$("oMainH").value, mainAxis: $("oMainAxis").value,
+    main: Math.min(1600, Math.max(1200, num("oMain", 1500))), maxGap: maxGap(), entranceClear: Math.max(0, Math.min(5000, num("oEntClear", 2500))), attach: $("oAttach").checked, mainH: +$("oMainH").value, mainAxis: $("oMainAxis").value,
     pos: Math.max(0, Math.min(4, Math.round(+$("oPos").value || 0))),
   };
 }
@@ -2239,7 +2363,7 @@ $("oMainAxis").addEventListener("change", () => { mainOverride = null; extraMain
 ["oMains", "oMainsDir"].forEach((id) => $(id).addEventListener("change", () => { extraMains = []; }));
 let runTimer = 0;
 function schedule() { clearTimeout(runTimer); runTimer = setTimeout(run, 250); }
-["oWallH", "oCenH", "oHighH", "oAisle", "oPerim", "oCross", "oAisleMax", "oPerimMax", "oCrossMax", "oMax", "oOrient", "oKiosk", "oPos", "oGE", "oCo", "oMain", "oMainH", "oMainAxis", "oMains", "oMainsDir", "oAttach", "oMaxGap", "oGESize", "oCol", "oColRule", "oWallAuto"].forEach((id) => $(id).addEventListener("change", schedule));
+["oWallH", "oCenH", "oHighH", "oAisle", "oPerim", "oCross", "oAisleMax", "oPerimMax", "oCrossMax", "oMax", "oOrient", "oKiosk", "oPos", "oGE", "oCo", "oMain", "oMainH", "oMainAxis", "oMains", "oMainsDir", "oAttach", "oMaxGap", "oEntClear", "oGESize", "oCol", "oColRule", "oWallAuto"].forEach((id) => $(id).addEventListener("change", schedule));
 
 function run() {
   if (!dxf) return;

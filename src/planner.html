@@ -133,6 +133,7 @@ ul.rules{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
         <label class="f">벽면 높이<select id="oWallH"><option value="14">1400</option><option value="15">1500</option><option value="16">1600</option><option value="17">1700</option><option value="18">1800</option><option value="19">1900</option><option value="20">2000</option><option value="21">2100</option><option value="22">2200</option><option value="23">2300</option><option value="24">2400</option><option value="25">2500</option><option value="26" selected>2600</option></select></label>
         <label class="f">중앙 높이<select id="oCenH"><option value="13">1300</option><option value="14">1400</option><option value="15" selected>1500</option><option value="16">1600</option><option value="17">1700</option></select></label><label class="f">벽면집기 옆 중앙 높이<select id="oHighH"><option value="13">1300</option><option value="14">1400</option><option value="15">1500</option><option value="16">1600</option><option value="17" selected>1700</option></select></label>
         <label class="f">최대 간격 (mm)<input type="number" id="oMaxGap" value="1600" min="1000" max="4000" step="10"></label>
+        <label class="f" title="입구(입구 표시 지점)에서 이 반지름 안에는 곤돌라를 두지 않아요. 전실이 있는 입구는 1000~1200이면 충분해요.">입구 앞 비움 (mm)<input type="number" id="oEntClear" value="2500" min="0" max="5000" step="100"></label>
         <label class="f">주동선 폭 (1200~1600)<input type="number" id="oMain" value="1500" min="1200" max="1600" step="10"></label>
         <label class="f">주동선 옆 높이<select id="oMainH"><option value="13">1300</option><option value="14" selected>1400</option><option value="15">1500</option><option value="16">1600</option><option value="17">1700</option></select></label>
         <label class="f">주동선 개수<select id="oMains"><option value="auto" selected>자동 (500평↑ 2개, 900평↑ 3개)</option><option value="1">1개</option><option value="2">2개</option><option value="3">3개</option><option value="4">4개</option></select></label>
@@ -149,7 +150,7 @@ ul.rules{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
         <label class="chk"><input type="checkbox" id="oGE" checked>중앙 끝에 GE 엔드</label>
         <label class="chk"><input type="checkbox" id="oWallAuto" checked>벽 쪽 간격 자동 줄이기 (한 줄 더 들어가면 1000까지)</label>
         <label class="chk"><input type="checkbox" id="oCol" checked>기둥 줄에 맞추기</label>
-        <label class="chk" title="매장 안 기둥과 곤돌라는 딱 붙이거나 1000 이상 띄워요. 기둥에 붙은 곤돌라 줄은 기둥까지 포함해 한 줄 최대 길이를 넘지 않아요."><input type="checkbox" id="oColRule" checked>기둥 간격 지키기 (붙이거나 1000↑)</label>
+        <label class="chk" title="매장 안 기둥과 곤돌라는 딱 붙이거나 900 이상 띄워요. 기둥에 붙은 곤돌라 줄은 기둥까지 포함해 한 줄 최대 길이를 넘지 않아요."><input type="checkbox" id="oColRule" checked>기둥 간격 지키기 (붙이거나 900↑)</label>
         <label class="chk"><input type="checkbox" id="oAttach" checked>벽 쪽 끝은 엔드 없이</label>
         <label class="chk"><input type="checkbox" id="oCo" checked>계산대 넣기</label>
       </div>
@@ -236,7 +237,7 @@ function opts() {
     maxUnits: Math.max(2, Math.min(15, Math.round(num("oMax", 6)))), orient: $("oOrient").value,
     kiosks: $("oKiosk").value === "auto" ? "auto" : +$("oKiosk").value, ge: $("oGE").checked, geSize: +$("oGESize").value, colAlign: $("oCol").checked, colRules: $("oColRule").checked, checkout: $("oCo").checked, wallAuto: $("oWallAuto").checked,
     entrance: entranceOverride, floorPoint: floorOverride, mainPoint: mainOverride, mains: $("oMains").value === "auto" ? "auto" : +$("oMains").value, mainsDir: $("oMainsDir").value, mainPoints: extraMains.length ? extraMains : null, paths: paths.length ? paths.map((p) => ({ pts: p.pts, band: p.band })) : null,
-    main: Math.min(1600, Math.max(1200, num("oMain", 1500))), maxGap: maxGap(), attach: $("oAttach").checked, mainH: +$("oMainH").value, mainAxis: $("oMainAxis").value,
+    main: Math.min(1600, Math.max(1200, num("oMain", 1500))), maxGap: maxGap(), entranceClear: Math.max(0, Math.min(5000, num("oEntClear", 2500))), attach: $("oAttach").checked, mainH: +$("oMainH").value, mainAxis: $("oMainAxis").value,
     pos: Math.max(0, Math.min(4, Math.round(+$("oPos").value || 0))),
   };
 }
@@ -265,7 +266,7 @@ $("oMainAxis").addEventListener("change", () => { mainOverride = null; extraMain
 ["oMains", "oMainsDir"].forEach((id) => $(id).addEventListener("change", () => { extraMains = []; }));
 let runTimer = 0;
 function schedule() { clearTimeout(runTimer); runTimer = setTimeout(run, 250); }
-["oWallH", "oCenH", "oHighH", "oAisle", "oPerim", "oCross", "oAisleMax", "oPerimMax", "oCrossMax", "oMax", "oOrient", "oKiosk", "oPos", "oGE", "oCo", "oMain", "oMainH", "oMainAxis", "oMains", "oMainsDir", "oAttach", "oMaxGap", "oGESize", "oCol", "oColRule", "oWallAuto"].forEach((id) => $(id).addEventListener("change", schedule));
+["oWallH", "oCenH", "oHighH", "oAisle", "oPerim", "oCross", "oAisleMax", "oPerimMax", "oCrossMax", "oMax", "oOrient", "oKiosk", "oPos", "oGE", "oCo", "oMain", "oMainH", "oMainAxis", "oMains", "oMainsDir", "oAttach", "oMaxGap", "oEntClear", "oGESize", "oCol", "oColRule", "oWallAuto"].forEach((id) => $(id).addEventListener("change", schedule));
 
 function run() {
   if (!dxf) return;
