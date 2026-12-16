@@ -151,6 +151,7 @@ ul.rules{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
         <label class="chk"><input type="checkbox" id="oWallAuto" checked>벽 쪽 간격 자동 줄이기 (한 줄 더 들어가면 1000까지)</label>
         <label class="chk"><input type="checkbox" id="oCol" checked>기둥 줄에 맞추기</label>
         <label class="chk" title="매장 안 기둥과 곤돌라는 딱 붙이거나 900 이상 띄워요. 기둥에 붙은 곤돌라 줄은 기둥까지 포함해 한 줄 최대 길이를 넘지 않아요."><input type="checkbox" id="oColRule" checked>기둥 간격 지키기 (붙이거나 900↑)</label>
+        <label class="chk" title="평행한 두 비스듬한 벽 사이에는 중앙 곤돌라도 벽을 따라 비스듬하게 세워요. 끄면 반듯한 줄 중 면수가 많은 쪽을 써요."><input type="checkbox" id="oSlant" checked>비스듬한 벽 사이는 벽 따라 세우기</label>
         <label class="chk"><input type="checkbox" id="oAttach" checked>벽 쪽 끝은 엔드 없이</label>
         <label class="chk"><input type="checkbox" id="oCo" checked>계산대 넣기</label>
       </div>
@@ -235,7 +236,7 @@ function opts() {
     aisle: num("oAisle", 1050), perim: num("oPerim", 1100), cross: num("oCross", 1200),
     aisleMax: num("oAisleMax", 1200), perimMax: num("oPerimMax", 1300), crossMax: num("oCrossMax", 1500),
     maxUnits: Math.max(2, Math.min(15, Math.round(num("oMax", 6)))), orient: $("oOrient").value,
-    kiosks: $("oKiosk").value === "auto" ? "auto" : +$("oKiosk").value, ge: $("oGE").checked, geSize: +$("oGESize").value, colAlign: $("oCol").checked, colRules: $("oColRule").checked, checkout: $("oCo").checked, wallAuto: $("oWallAuto").checked,
+    kiosks: $("oKiosk").value === "auto" ? "auto" : +$("oKiosk").value, ge: $("oGE").checked, geSize: +$("oGESize").value, colAlign: $("oCol").checked, colRules: $("oColRule").checked, slantPrefer: $("oSlant").checked, checkout: $("oCo").checked, wallAuto: $("oWallAuto").checked,
     entrance: entranceOverride, floorPoint: floorOverride, mainPoint: mainOverride, mains: $("oMains").value === "auto" ? "auto" : +$("oMains").value, mainsDir: $("oMainsDir").value, mainPoints: extraMains.length ? extraMains : null, paths: paths.length ? paths.map((p) => ({ pts: p.pts, band: p.band })) : null,
     main: Math.min(1600, Math.max(1200, num("oMain", 1500))), maxGap: maxGap(), entranceClear: Math.max(0, Math.min(5000, num("oEntClear", 2500))), attach: $("oAttach").checked, mainH: +$("oMainH").value, mainAxis: $("oMainAxis").value,
     pos: Math.max(0, Math.min(4, Math.round(+$("oPos").value || 0))),
@@ -266,7 +267,7 @@ $("oMainAxis").addEventListener("change", () => { mainOverride = null; extraMain
 ["oMains", "oMainsDir"].forEach((id) => $(id).addEventListener("change", () => { extraMains = []; }));
 let runTimer = 0;
 function schedule() { clearTimeout(runTimer); runTimer = setTimeout(run, 250); }
-["oWallH", "oCenH", "oHighH", "oAisle", "oPerim", "oCross", "oAisleMax", "oPerimMax", "oCrossMax", "oMax", "oOrient", "oKiosk", "oPos", "oGE", "oCo", "oMain", "oMainH", "oMainAxis", "oMains", "oMainsDir", "oAttach", "oMaxGap", "oEntClear", "oGESize", "oCol", "oColRule", "oWallAuto"].forEach((id) => $(id).addEventListener("change", schedule));
+["oWallH", "oCenH", "oHighH", "oAisle", "oPerim", "oCross", "oAisleMax", "oPerimMax", "oCrossMax", "oMax", "oOrient", "oKiosk", "oPos", "oGE", "oCo", "oMain", "oMainH", "oMainAxis", "oMains", "oMainsDir", "oAttach", "oMaxGap", "oEntClear", "oGESize", "oCol", "oColRule", "oSlant", "oWallAuto"].forEach((id) => $(id).addEventListener("change", schedule));
 
 function run() {
   if (!dxf) return;

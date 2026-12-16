@@ -151,6 +151,7 @@ ul.rules{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
         <label class="chk"><input type="checkbox" id="oWallAuto" checked>벽 쪽 간격 자동 줄이기 (한 줄 더 들어가면 1000까지)</label>
         <label class="chk"><input type="checkbox" id="oCol" checked>기둥 줄에 맞추기</label>
         <label class="chk" title="매장 안 기둥과 곤돌라는 딱 붙이거나 900 이상 띄워요. 기둥에 붙은 곤돌라 줄은 기둥까지 포함해 한 줄 최대 길이를 넘지 않아요."><input type="checkbox" id="oColRule" checked>기둥 간격 지키기 (붙이거나 900↑)</label>
+        <label class="chk" title="평행한 두 비스듬한 벽 사이에는 중앙 곤돌라도 벽을 따라 비스듬하게 세워요. 끄면 반듯한 줄 중 면수가 많은 쪽을 써요."><input type="checkbox" id="oSlant" checked>비스듬한 벽 사이는 벽 따라 세우기</label>
         <label class="chk"><input type="checkbox" id="oAttach" checked>벽 쪽 끝은 엔드 없이</label>
         <label class="chk"><input type="checkbox" id="oCo" checked>계산대 넣기</label>
       </div>
@@ -1900,6 +1901,200 @@ window.GFC_STANDALONE=true;
         rs.push(Object.assign({}, plan2.pick[n], fields(plan2.pick[n]), { v: plan2.pp[n] })); stackAdded++;
       }
     }
+    // ---- a column right beside a row: the stack shifts so the column stands inside the row's line, and the row
+    // runs flush up to the column from both sides (module widths picked to meet it) — no end unit at the column
+    // (원주단계2 수정 도면: column 560 beside a row → stack moved, G-6→G-7 / G-7→G-9 to touch the column) ----
+    let colSnapped = 0;
+    if (bestC && opt.colSnap !== false && bestC.rs.length && colGrid.cols.length) {
+      const M = relaxOn ? getAlo() : A;
+      const rs = bestC.rs;
+      const R = (r2) => { const u0 = r2.st, u1 = r2.st + r2.runLen, v0 = r2.v, v1 = r2.v + CEN_D; return r2.hz ? [u0, v0, u1, v1] : [v0, u0, v1, u1]; };
+      const cols = colGrid.cols.filter((c) => Math.max(c.x1 - c.x0, c.y1 - c.y0) <= 1200);
+      // lines: the pieces of one row (same direction and v)
+      const lines = [];
+      for (const r2 of rs) { if (r2.band) continue; let L = lines.find((l) => l.hz === r2.hz && Math.abs(l.v - r2.v) < 30); if (!L) lines.push(L = { hz: r2.hz, v: r2.v, rs: [] }); L.rs.push(r2); }
+      for (const L of lines) { L.u0 = Math.min(...L.rs.map((r2) => r2.st)); L.u1 = Math.max(...L.rs.map((r2) => r2.st + r2.runLen)); }
+      const usedL = new Set();
+      for (const C of cols) {
+        // a line the column brushes: beside it or cutting its edge, the column's centre outside the row
+        const brush = lines.filter((L) => {
+          if (usedL.has(L)) return false;
+          const [a, b] = L.hz ? [C.y0, C.y1] : [C.x0, C.x1], [p, q] = L.hz ? [C.x0, C.x1] : [C.y0, C.y1], m = (a + b) / 2;
+          if (!(p > L.u0 + 600 && q < L.u1 - 600)) return false;
+          return !(m > L.v && m < L.v + CEN_D) && Math.max(0, L.v - b, a - (L.v + CEN_D)) <= 250;
+        });
+        if (!brush.length) continue;
+        const L0 = brush[0], hz = L0.hz;
+        const [cp, cq] = hz ? [C.x0, C.x1] : [C.y0, C.y1], [ca, cb] = hz ? [C.y0, C.y1] : [C.x0, C.x1], cc = (ca + cb) / 2;
+        // the stack: lines in the same direction an aisle apart, reaching across the column's stretch
+        const spans = (L) => L.hz === hz && !usedL.has(L) && L.u0 < cp - 300 && L.u1 > cq + 300;
+        const st = [L0]; let grew = true;
+        while (grew) { grew = false; for (const L of lines) if (!st.includes(L) && spans(L) && st.some((q) => Math.abs(q.v - L.v) <= CEN_D + opt.aisleMax + 60)) { st.push(L); grew = true; } }
+        st.sort((a, b) => a.v - b.v);
+        let others = rs.filter((r2) => !st.some((L) => L.rs.includes(r2)));
+        const hits = new Set();
+        const cellOK = (u, v) => { const x = hz ? u : v, y = hz ? v : u, i = G.ix(x), j = G.iy(y); if (i < 0 || j < 0 || i >= G.W || j >= G.H) return false; const k = j * G.W + i; return M[k] === 1 || colM[k] === 1; };
+        const clear = (u0, u1, v) => {
+          for (let u = u0 + 25; u < u1; u += 50) for (let w = v + 25; w < v + CEN_D; w += 50) {
+            if (!cellOK(u, w)) return false;
+            const x = hz ? u : w, y = hz ? w : u; if (x > C.x0 && x < C.x1 && y > C.y0 && y < C.y1) return false;
+          }
+          const a = hz ? [u0, v - opt.aisle + 1, u1, v + CEN_D + opt.aisle - 1] : [v - opt.aisle + 1, u0, v + CEN_D + opt.aisle - 1, u1];
+          const h = others.filter((o) => { const b = R(o); return a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]; });
+          h.forEach((o) => hits.add(o));
+          return !h.length;
+        };
+        // every line moved by `want`; the column's line rebuilt as two pieces flush to the column
+        const tryShift = (want) => {
+          const plan = [];
+          for (const L of st) {
+            const v = Math.round((L.v + want) / 5) * 5;
+            const hasC = !(cb <= v || ca >= v + CEN_D);
+            if (!hasC) { if (!clear(L.u0, L.u1, v)) return null; plan.push({ L, v, pieces: null }); continue; }
+            // pieces next to the column are rebuilt to meet it; a piece running through it is split; the rest just move
+            const pieces = [];
+            const lo = L.rs.filter((r2) => r2.st < cp && r2.st + r2.runLen > cp - 1500), hi = L.rs.filter((r2) => r2.st + r2.runLen > cq && r2.st < cq + 1500);
+            for (const r2 of L.rs) if (!lo.includes(r2) && !hi.includes(r2)) {
+              // a piece further along just moves; if it no longer fits it gives up a module or two at an end
+              let pc = { st: r2.st, runLen: r2.runLen, mods: r2.mods.slice(), geS: r2.geS, geE: r2.geE }, tries = 0;
+              while (!clear(pc.st, pc.st + pc.runLen, v) && tries++ < 4 && pc.mods.length > 2) {
+                const trimLo = { ...pc, mods: pc.mods.slice(1), st: pc.st + pc.mods[0], runLen: pc.runLen - pc.mods[0] };
+                const trimHi = { ...pc, mods: pc.mods.slice(0, -1), runLen: pc.runLen - pc.mods[pc.mods.length - 1] };
+                pc = clear(trimLo.st, trimLo.st + trimLo.runLen, v) ? trimLo : trimHi;
+              }
+              if (!clear(pc.st, pc.st + pc.runLen, v)) return null;
+              pieces.push(pc);
+            }
+            const build = (a, b, outerLo, ge) => {
+              let best = null;
+              for (const extra of [0, 50, 100, 150]) { // the outer end may reach a little past where the piece ended
+                const mods = fillCenter(b - a + extra - (ge ? GE_D : 0) - POST, opt.maxUnits);
+                if (!mods || !mods.length) continue;
+                const runLen = mods.reduce((x, y) => x + y, 0) + POST + (ge ? GE_D : 0);
+                const s0 = outerLo ? b - runLen : a;
+                if (!clear(s0, s0 + runLen, v)) continue;
+                if (!best || runLen > best.runLen) best = { st: s0, runLen, mods, geS: outerLo && ge, geE: !outerLo && ge };
+              }
+              return best;
+            };
+            const loP = lo.length ? lo.reduce((a2, b2) => (b2.st < a2.st ? b2 : a2)) : null, hiP = hi.length ? hi.reduce((a2, b2) => (b2.st + b2.runLen > a2.st + a2.runLen ? b2 : a2)) : null;
+            if (loP) { const bp = build(loP.st, cp - 20, true, loP.geS); if (bp) pieces.push(bp); else return null; }
+            if (hiP) { const bp = build(cq + 20, hiP.st + hiP.runLen, false, hiP.geE); if (bp) pieces.push(bp); else return null; }
+            if (!pieces.length) return null;
+            plan.push({ L, v, pieces });
+          }
+          return plan;
+        };
+        // shifts that put the column inside a line (its centre 15~85% across the row), smallest first
+        const cands = [];
+        for (const L of st) for (const f of [0.75, 0.25, 0.65, 0.35, 0.85, 0.15, 0.5]) cands.push(cc - (L.v + CEN_D * f));
+        cands.sort((a, b) => Math.abs(a) - Math.abs(b));
+        let plan = null;
+        for (const w of cands) {
+          if (Math.abs(w) > CEN_D + opt.aisleMax) break;
+          // rows in the way move along with the stack (a few rounds)
+          for (let round = 0; round < 4 && !plan; round++) {
+            hits.clear(); plan = tryShift(w);
+            if (plan) break;
+            const add = lines.filter((L) => L.hz === hz && !st.includes(L) && !usedL.has(L) && L.rs.some((r2) => hits.has(r2)));
+            if (!add.length) break;
+            st.push(...add); st.sort((a, b) => a.v - b.v); others = rs.filter((r2) => !st.some((L) => L.rs.includes(r2)));
+          }
+          if (plan) break;
+        }
+        if (opt.debug) console.log('snap', Math.round(C.x0), Math.round(C.y0), 'stack', st.length, plan ? 'ok' : 'no fit');
+        if (!plan) continue;
+        st.forEach((L) => usedL.add(L));
+        for (const p2 of plan) {
+          if (!p2.pieces) { p2.L.rs.forEach((r2) => { r2.v = p2.v; }); p2.L.v = p2.v; continue; }
+          const tpl = p2.L.rs[0];
+          for (const r2 of p2.L.rs) { const i = rs.indexOf(r2); if (i >= 0) rs.splice(i, 1); }
+          p2.L.rs = p2.pieces.map((pc) => { const n = Object.assign({}, tpl, { v: p2.v, st: pc.st, runLen: pc.runLen, mods: pc.mods, geS: pc.geS, geE: pc.geE, useGE: pc.geS || pc.geE, byColumn: true }); rs.push(n); return n; });
+          p2.L.v = p2.v;
+        }
+        colSnapped++;
+      }
+    }
+    // ---- a row cut by a column: both pieces run flush up to the column (module widths picked to meet it) ----
+    let colFlushed = 0;
+    if (bestC && opt.colSnap !== false && bestC.rs.length && colGrid.cols.length) {
+      const M = relaxOn ? getAlo() : A;
+      const rs = bestC.rs;
+      const R = (r2) => { const u0 = r2.st, u1 = r2.st + r2.runLen, v0 = r2.v, v1 = r2.v + CEN_D; return r2.hz ? [u0, v0, u1, v1] : [v0, u0, v1, u1]; };
+      for (const C of colGrid.cols) {
+        if (Math.max(C.x1 - C.x0, C.y1 - C.y0) > 1200) continue;
+        for (const hz of [true, false]) {
+          const [cp, cq] = hz ? [C.x0, C.x1] : [C.y0, C.y1], [ca, cb] = hz ? [C.y0, C.y1] : [C.x0, C.x1];
+          // a column just beside a row (within 200) that still cut it: the row goes straight past it, in one piece
+          {
+            const beside = (r2) => r2.hz === hz && !r2.band && !(cb > r2.v + 60 && ca < r2.v + CEN_D - 60) && Math.max(0, r2.v - cb, ca - (r2.v + CEN_D)) <= 200;
+            const lo2 = rs.find((r2) => beside(r2) && r2.st + r2.runLen <= cq && r2.st + r2.runLen >= cp - 900);
+            const hi2 = lo2 && rs.find((r2) => r2 !== lo2 && beside(r2) && Math.abs(r2.v - lo2.v) < 30 && r2.st >= cp && r2.st <= cq + 900);
+            if (lo2 && hi2) {
+              const v = lo2.v, a0 = lo2.st, b0 = hi2.st + hi2.runLen, geS = lo2.geS, geE = hi2.geE;
+              const mods = fillCenter(b0 - a0 - (geS ? GE_D : 0) - (geE ? GE_D : 0) - POST, opt.maxUnits + 1);
+              const others = rs.filter((o) => o !== lo2 && o !== hi2);
+              let ok = !!mods;
+              const runLen = ok ? mods.reduce((x, y) => x + y, 0) + POST + (geS ? GE_D : 0) + (geE ? GE_D : 0) : 0;
+              const s0 = a0 + (b0 - a0 - runLen) / 2;
+              if (ok) for (let u = s0 + 25; u < s0 + runLen && ok; u += 50) for (let w = v + 25; w < v + CEN_D && ok; w += 50) {
+                const x = hz ? u : w, y = hz ? w : u, i = G.ix(x), j = G.iy(y);
+                if (i < 0 || j < 0 || i >= G.W || j >= G.H) { ok = false; break; }
+                const k = j * G.W + i; if (!(M[k] || colM[k])) ok = false;
+                if (x > C.x0 && x < C.x1 && y > C.y0 && y < C.y1) ok = false;
+              }
+              if (ok) {
+                const r = hz ? [s0, v - opt.aisle + 1, s0 + runLen, v + CEN_D + opt.aisle - 1] : [v - opt.aisle + 1, s0, v + CEN_D + opt.aisle - 1, s0 + runLen];
+                ok = !others.some((o) => { const q = R(o); return r[0] < q[2] && q[0] < r[2] && r[1] < q[3] && q[1] < r[3]; });
+              }
+              if (ok) {
+                Object.assign(lo2, { st: s0, runLen, mods, geS, geE, useGE: geS || geE, byColumn: true });
+                rs.splice(rs.indexOf(hi2), 1); colFlushed++; continue;
+              }
+            }
+          }
+          const inLine = (r2) => r2.hz === hz && !r2.band && cb > r2.v + 60 && ca < r2.v + CEN_D - 60;
+          const lo = rs.find((r2) => inLine(r2) && r2.st + r2.runLen <= cp + 10 && r2.st + r2.runLen >= cp - 1500);
+          const hi = rs.find((r2) => inLine(r2) && r2.st >= cq - 10 && r2.st <= cq + 1500 && (!lo || Math.abs(r2.v - lo.v) < 30));
+          const maxLen = 2 * GE_D + opt.maxUnits * 900 + POST;
+          if (!lo && !hi) continue;
+          for (const [pc, outerLo] of [[lo, true], [hi, false]]) {
+            if (!pc) continue;
+            const gap = outerLo ? cp - (pc.st + pc.runLen) : pc.st - cq;
+            if (gap <= 40) continue;
+            const v = pc.v, ge = outerLo ? pc.geS : pc.geE;
+            const a = outerLo ? pc.st : cq + 20, b = outerLo ? cp - 20 : pc.st + pc.runLen;
+            const others = rs.filter((o) => o !== pc);
+            const clear = (u0, u1) => {
+              for (let u = u0 + 25; u < u1; u += 50) for (let w = v + 25; w < v + CEN_D; w += 50) {
+                const x = hz ? u : w, y = hz ? w : u, i = G.ix(x), j = G.iy(y);
+                if (i < 0 || j < 0 || i >= G.W || j >= G.H) return false;
+                const k = j * G.W + i; if (!(M[k] || colM[k])) return false;
+                if (x > C.x0 && x < C.x1 && y > C.y0 && y < C.y1) return false;
+              }
+              const r = hz ? [u0, v - opt.aisle + 1, u1, v + CEN_D + opt.aisle - 1] : [v - opt.aisle + 1, u0, v + CEN_D + opt.aisle - 1, u1];
+              return !others.some((o) => { const q = R(o); return r[0] < q[2] && q[0] < r[2] && r[1] < q[3] && q[1] < r[3]; });
+            };
+            let best = null;
+            for (const extra of [0, 50, 100, 150]) { // the outer end may move out a little
+              const mods = fillCenter(b - a + extra - (ge ? GE_D : 0) - POST, opt.maxUnits + 1);
+              if (!mods || mods.length < pc.mods.length) continue;
+              const runLen = mods.reduce((x, y) => x + y, 0) + POST + (ge ? GE_D : 0);
+              const s0 = outerLo ? b - runLen : a;
+              if (Math.abs((outerLo ? s0 + runLen : s0) - (outerLo ? cp : cq)) > 40) continue; // must meet the column
+              if (!clear(s0, s0 + runLen)) continue;
+              // piece + column + the piece on the other side stay within one run's length
+              const other = outerLo ? hi : lo;
+              if (other && runLen + (cq - cp) + 40 + other.runLen > maxLen) continue;
+              if (!best || runLen > best.runLen) best = { st: s0, runLen, mods };
+            }
+            if (!best) continue;
+            Object.assign(pc, { st: best.st, runLen: best.runLen, mods: best.mods, byColumn: true });
+            colFlushed++;
+          }
+        }
+      }
+    }
     if (bestC) {
       // runs close to wall gondolas (and not on the 주동선) are the high ones
       const dW = edt(G, wallCell);
@@ -1975,6 +2170,8 @@ window.GFC_STANDALONE=true;
             const cu0 = hz ? c.x0 : c.y0, cu1 = hz ? c.x1 : c.y1, cv0 = hz ? c.y0 : c.x0, cv1 = hz ? c.y1 : c.x1;
             // the column starts right at the run's end
             const near = sgn > 0 ? cu0 - ue : ue - cu1; if (near < -50 || near > 200) continue;
+            // the row goes on beyond the column (a piece flush on its far side): no end unit at the column
+            if (bestC.rs.some((o) => o !== r2 && o.hz === hz && Math.abs(o.v - r2.v) < 50 && (sgn > 0 ? Math.abs(o.st - cu1) < 250 : Math.abs(o.st + o.runLen - cu0) < 250))) continue;
             const v0 = r2.v, v1 = r2.v + CEN_D;
             let side = 0; // -1: free half at v0 (column above), +1: free half at v1
             if (cv0 >= v0 + GE_D - 30 && cv0 < v1 && cv1 > v1 - 50) side = -1;
@@ -2014,6 +2211,130 @@ window.GFC_STANDALONE=true;
     }
 
     if (opt.debug && typeof halfCols !== "undefined") console.log("halfCols", halfCols);
+    // ---- a slanted corridor (two parallel walls at an angle, too narrow for wall gondolas on both sides plus a
+    // center run): a center run along the corridor and wall gondolas on one side only — as drawn in finished layouts
+    // (원주단계2: stair wall | 1350 | center run | 1250 | wall gondolas). A center run has 2 faces a module.
+    let slantRuns = 0, slantLoss = 0;
+    if (opt.slantCorridor !== false) {
+      const runInfo = wallRuns.filter((r) => r.units.length).map((r) => {
+        const u0 = r.units[0], ux = u0.ux, uy = u0.uy, nx = u0.nx, ny = u0.ny;
+        const fx = u0.cx - nx * WALL_D / 2, fy = u0.cy - ny * WALL_D / 2; // a point on the wall face
+        const ts = r.units.flatMap((u) => [(u.cx - fx) * ux + (u.cy - fy) * uy - u.w / 2, (u.cx - fx) * ux + (u.cy - fy) * uy + u.w / 2]);
+        return { r, ux, uy, nx, ny, fx, fy, t0: Math.min(...ts), t1: Math.max(...ts) };
+      }).filter((q) => { const m = Math.abs(Math.atan2(q.uy, q.ux) * 180 / Math.PI) % 90; return m > 5 && m < 85; });
+      // pieces on the same wall line (split by a door, a column) count as one wall
+      const runInfo2 = [];
+      for (const q of runInfo) {
+        const g2 = runInfo2.find((p2) => p2.ux * q.ux + p2.uy * q.uy > 0.995 && Math.abs((q.fx - p2.fx) * p2.nx + (q.fy - p2.fy) * p2.ny) < 60);
+        if (!g2) { runInfo2.push(Object.assign({}, q, { r: { units: q.r.units.slice(), parts: [q.r] } })); continue; }
+        const tq = [q.t0, q.t1].map((t) => (q.fx + q.ux * t - g2.fx) * g2.ux + (q.fy + q.uy * t - g2.fy) * g2.uy);
+        g2.t0 = Math.min(g2.t0, ...tq); g2.t1 = Math.max(g2.t1, ...tq); g2.r.units.push(...q.r.units); g2.r.parts.push(q.r);
+      }
+      runInfo.length = 0; runInfo.push(...runInfo2);
+      const used = new Set();
+      // width of the corridor in front of a wall: walk out from the wall face until the floor ends
+      const widthAt = (q, t) => { for (let o = WALL_D; o < 2 * WALL_D + 2 * opt.perimMax + 3 * CEN_D + 2 * opt.aisleMax + 300; o += 50) { const x = q.fx + q.ux * t + q.nx * o, y = q.fy + q.uy * t + q.ny * o, i = G.ix(x), j = G.iy(y); if (i < 0 || j < 0 || i >= G.W || j >= G.H) return o; const k = j * G.W + i; if (!S[k] || O[k]) return o; } return Infinity; };
+      for (const A of runInfo) {
+        if (used.has(A)) continue;
+        // the corridor width along the wall (median over its length)
+        const ws = []; for (let t = A.t0 + 200; t <= A.t1 - 200; t += 200) ws.push(widthAt(A, t));
+        const fin = ws.filter((w) => isFinite(w)).sort((a2, b2) => a2 - b2); if (fin.length < Math.max(3, ws.length * 0.6)) continue;
+        const d = fin[fin.length >> 1];
+        // the stretch where the width is about d
+        const okT = []; for (let t = A.t0; t <= A.t1; t += 100) { const w = widthAt(A, t); if (Math.abs(w - d) <= 300) okT.push(t); }
+        if (okT.length < 20) continue;
+        const o0 = okT[0], o1 = okT[okT.length - 1];
+        // the wall gondolas across (if any)
+        const B = runInfo.find((q) => q !== A && !used.has(q) && A.ux * q.ux + A.uy * q.uy < -0.99 && A.nx * q.nx + A.ny * q.ny < -0.99 && Math.abs((q.fx - A.fx) * A.nx + (q.fy - A.fy) * A.ny - d) < 800) || null;
+        // rows that fit with the wall gondolas on both sides kept (a wall with none still keeps the wall gap)
+        const availBoth = d - WALL_D - (B ? WALL_D : 0) - 2 * opt.perim;
+        let nRows = Math.min(3, Math.floor((availBoth + opt.aisle) / (CEN_D + opt.aisle)));
+        let K = A, Dp = null, offs = [];
+        if (nRows >= 1) {
+          const used2 = nRows * CEN_D + (nRows - 1) * opt.aisle, spare = availBoth - used2;
+          const ai = nRows > 1 ? Math.min(opt.aisleMax, opt.aisle + spare / (nRows + 1)) : opt.aisle, side = (availBoth - nRows * CEN_D - (nRows - 1) * ai) / 2;
+          for (let k = 0; k < nRows; k++) offs.push(WALL_D + opt.perim + side + CEN_D / 2 + k * (CEN_D + ai));
+        } else {
+          // too narrow for both: a run along the corridor and the wall gondolas on one side (the side with more of them)
+          const rem = d - WALL_D - CEN_D;
+          if (rem < opt.aisle + opt.perim - 50) continue;
+          const nA = A.r.units.length, nB = B ? B.r.units.length : 0;
+          K = !B || nA >= nB ? A : B; Dp = K === A ? B : A;
+          offs = [WALL_D + Math.max(opt.aisle, rem / 2 - 50) + CEN_D / 2];
+        }
+        const kx = K.fx, ky = K.fy, ux = K.ux, uy = K.uy, nx = K.nx, ny = K.ny;
+        const kt = (x, y) => (x - kx) * ux + (y - ky) * uy;
+        const ka = [o0, o1].map((t) => kt(A.fx + A.ux * t, A.fy + A.uy * t)), k0 = Math.min(...ka), k1 = Math.max(...ka);
+        const drop = Dp ? Dp.r.units.filter((u) => { const t = kt(u.cx, u.cy); return t > k0 - 50 && t < k1 + 50; }) : [];
+        // between two parallel slanted walls, square-on runs already standing in the strip may give way to
+        // slanted ones (kept only if the slanted rows hold more)
+        const inStrip = (u) => { const t = kt(u.cx, u.cy), o = (u.cx - kx) * nx + (u.cy - ky) * ny; return t > k0 && t < k1 && o > WALL_D && o < d - (B ? WALL_D : 0); };
+        const yield_ = centerRuns.filter((r2) => !r2.slant && r2.units.some((u) => u.kind !== "wall" && inStrip(u)));
+        const yU = yield_.flatMap((r2) => r2.units);
+        const others = units.filter((u) => !drop.includes(u) && !yU.includes(u));
+        const Pt = (t, o) => ({ x: kx + ux * t + nx * o, y: ky + uy * t + ny * o });
+        const placed = [];
+        for (const off of offs) {
+          // free stretch: floor, not a wall, and no other fixture within an aisle of the run
+          const freeAt = (t) => {
+            for (let o = off - CEN_D / 2 - 300; o <= off + CEN_D / 2 + 300; o += 100) {
+              const q = Pt(t, o), i = G.ix(q.x), j = G.iy(q.y);
+              if (i < 0 || j < 0 || i >= G.W || j >= G.H) return false;
+              const k = j * G.W + i; if (!S[k] || O[k]) return false;
+            }
+            for (let o = off - CEN_D / 2 - opt.aisle + 50; o <= off + CEN_D / 2 + opt.aisle - 50; o += 100) {
+              const q = Pt(t, o); if (others.some((u) => inPoly(q.x, q.y, u.pts))) return false;
+            }
+            return true;
+          };
+          let best = null, cur = null;
+          for (let t = k0 + 300; t <= k1 - 300; t += 50) { if (freeAt(t)) { if (!cur) cur = [t, t]; cur[1] = t; if (!best || cur[1] - cur[0] > best[1] - best[0]) best = cur.slice(); } else cur = null; }
+          if (!best || best[1] - best[0] < 2500) continue;
+          const L = best[1] - best[0];
+          let geS = true, geE = true, mods = fillCenter(L - 2 * GE_D - POST, opt.maxUnits);
+          if (!mods || mods.length < 2) { geS = geE = false; mods = fillCenter(L - POST, opt.maxUnits); }
+          if (!mods || mods.length < 2) continue;
+          placed.push({ off, best, L, geS, geE, mods });
+        }
+        if (!placed.length) continue;
+        const gain = placed.reduce((a2, pl) => a2 + 2 * pl.mods.length + (pl.geS ? 1 : 0) + (pl.geE ? 1 : 0), 0);
+        const loss = yU.reduce((a2, u) => a2 + u.faces, 0) + drop.reduce((a2, u) => a2 + u.faces, 0);
+        if (gain < loss && opt.slantPrefer === false) continue; // by default the rows follow the slanted walls (as in finished layouts) even at a few faces less
+        if (gain < loss) slantLoss += loss - gain;
+        for (const u of yU) { const i = units.indexOf(u); if (i >= 0) units.splice(i, 1); }
+        for (const r2 of yield_) { const i = centerRuns.indexOf(r2); if (i >= 0) centerRuns.splice(i, 1); }
+        // take the dropped wall gondolas out
+        for (const u of drop) { const i = units.indexOf(u); if (i >= 0) units.splice(i, 1); for (const pr of Dp ? Dp.r.parts || [Dp.r] : []) { const j = pr.units.indexOf(u); if (j >= 0) pr.units.splice(j, 1); } }
+        const rot = Math.atan2(uy, ux) * 180 / Math.PI, H = opt.centerH;
+        for (const pl of placed) {
+          const { off, best, L, geS, geE, mods } = pl, run = { units: [], slant: true };
+          const runLen = mods.reduce((a2, b2) => a2 + b2, 0) + POST + (geS + geE) * GE_D;
+          let t = best[0] + (L - runLen) / 2;
+          const ge = (t0, dirS) => { // GE at the end, facing out along the corridor
+            const c = Pt(t0 + GE_D / 2, off), ex = dirS * ux, ey = dirS * uy;
+            const u = { code: `GE-${GE_N}-${H}`, kind: "ge", cx: c.x, cy: c.y, w: GE_W, d: GE_D, faces: 1, nx: ex, ny: ey };
+            u.rot = Math.atan2(ey, ex) * 180 / Math.PI - 90; u.pts = rect(c.x, c.y, -ey, ex, GE_W, GE_D);
+            u.ins = { x: c.x - ex * GE_D / 2, y: c.y - ey * GE_D / 2, rot: Math.atan2(ey, ex) * 180 / Math.PI + 90 };
+            units.push(u); run.units.push(u);
+          };
+          if (geS) { ge(t, -1); t += GE_D; }
+          for (const m of mods) {
+            const c = Pt(t + (m + POST) / 2, off);
+            const u = { code: `G-${m / 100}-${H}`, kind: "center", cx: c.x, cy: c.y, ux, uy, w: m + POST, d: CEN_D, faces: 2, rot };
+            u.pts = rect(c.x, c.y, ux, uy, m + POST, CEN_D);
+            const s0 = Pt(t, off); u.ins = { x: s0.x, y: s0.y, rot };
+            units.push(u); run.units.push(u); t += m;
+          }
+          t += POST;
+          if (geE) ge(t, 1);
+          centerRuns.push(run); slantRuns++;
+        }
+        used.add(A); if (B) used.add(B);
+      }
+      if (slantRuns) notes.push(`비스듬한 벽 사이 ${slantRuns}줄은 벽을 따라 비스듬한 중앙 곤돌라로 넣었어요(좁은 통로는 한쪽 벽면 집기만 두고 중앙 곤돌라 한 줄).` + (slantLoss ? ` 반듯하게 세울 때보다 ${slantLoss}면 적어요. 면수를 우선하려면 '비스듬한 벽 사이는 벽 따라 세우기'를 끄세요.` : ""));
+    }
+    if (colFlushed) notes.push(`기둥이 줄을 끊는 곳 ${colFlushed}곳은 곤돌라 폭을 바꿔 기둥에 딱 붙였어요.`);
+    if (colSnapped) notes.push(`기둥 옆을 스치던 줄 ${colSnapped}곳은 줄 묶음을 옮겨 기둥이 줄 안에 오게 하고, 곤돌라를 기둥에 딱 붙였어요(기둥 쪽 엔드 없음).`);
     if (stackAdded) notes.push(`같은 길이 줄이 모인 곳 ${stackAdded}곳은 양끝에 남는 공간을 모아 줄을 하나 더 넣었어요(줄 간격을 고르게 다시 맞춤).`);
     if (typeof halfCols !== "undefined" && halfCols) notes.push(`기둥이 중앙 곤돌라 끝의 한쪽만 막는 곳 ${halfCols}곳은, 다른 쪽에 편면 GE(옆 줄 끝에 맞춰 GE-9/7/6)를 기둥 옆에 붙여 넣었어요.`);
     const wallFaces = units.filter((u) => u.kind === "wall").reduce((a, u) => a + u.faces, 0);
@@ -2347,7 +2668,7 @@ function opts() {
     aisle: num("oAisle", 1050), perim: num("oPerim", 1100), cross: num("oCross", 1200),
     aisleMax: num("oAisleMax", 1200), perimMax: num("oPerimMax", 1300), crossMax: num("oCrossMax", 1500),
     maxUnits: Math.max(2, Math.min(15, Math.round(num("oMax", 6)))), orient: $("oOrient").value,
-    kiosks: $("oKiosk").value === "auto" ? "auto" : +$("oKiosk").value, ge: $("oGE").checked, geSize: +$("oGESize").value, colAlign: $("oCol").checked, colRules: $("oColRule").checked, checkout: $("oCo").checked, wallAuto: $("oWallAuto").checked,
+    kiosks: $("oKiosk").value === "auto" ? "auto" : +$("oKiosk").value, ge: $("oGE").checked, geSize: +$("oGESize").value, colAlign: $("oCol").checked, colRules: $("oColRule").checked, slantPrefer: $("oSlant").checked, checkout: $("oCo").checked, wallAuto: $("oWallAuto").checked,
     entrance: entranceOverride, floorPoint: floorOverride, mainPoint: mainOverride, mains: $("oMains").value === "auto" ? "auto" : +$("oMains").value, mainsDir: $("oMainsDir").value, mainPoints: extraMains.length ? extraMains : null, paths: paths.length ? paths.map((p) => ({ pts: p.pts, band: p.band })) : null,
     main: Math.min(1600, Math.max(1200, num("oMain", 1500))), maxGap: maxGap(), entranceClear: Math.max(0, Math.min(5000, num("oEntClear", 2500))), attach: $("oAttach").checked, mainH: +$("oMainH").value, mainAxis: $("oMainAxis").value,
     pos: Math.max(0, Math.min(4, Math.round(+$("oPos").value || 0))),
@@ -2378,7 +2699,7 @@ $("oMainAxis").addEventListener("change", () => { mainOverride = null; extraMain
 ["oMains", "oMainsDir"].forEach((id) => $(id).addEventListener("change", () => { extraMains = []; }));
 let runTimer = 0;
 function schedule() { clearTimeout(runTimer); runTimer = setTimeout(run, 250); }
-["oWallH", "oCenH", "oHighH", "oAisle", "oPerim", "oCross", "oAisleMax", "oPerimMax", "oCrossMax", "oMax", "oOrient", "oKiosk", "oPos", "oGE", "oCo", "oMain", "oMainH", "oMainAxis", "oMains", "oMainsDir", "oAttach", "oMaxGap", "oEntClear", "oGESize", "oCol", "oColRule", "oWallAuto"].forEach((id) => $(id).addEventListener("change", schedule));
+["oWallH", "oCenH", "oHighH", "oAisle", "oPerim", "oCross", "oAisleMax", "oPerimMax", "oCrossMax", "oMax", "oOrient", "oKiosk", "oPos", "oGE", "oCo", "oMain", "oMainH", "oMainAxis", "oMains", "oMainsDir", "oAttach", "oMaxGap", "oEntClear", "oGESize", "oCol", "oColRule", "oSlant", "oWallAuto"].forEach((id) => $(id).addEventListener("change", schedule));
 
 function run() {
   if (!dxf) return;
