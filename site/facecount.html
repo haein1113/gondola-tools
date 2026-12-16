@@ -12,7 +12,7 @@
    PICTURE: 업로드한 DXF의 실제 곤돌라 평면. 면마다 카테고리 색 띠, 확인할 면은 주황 테두리.
    COLOUR and TYPE: 알루미늄 #e9eaec 바탕, 흰 도면지, 먹색 잉크, 주황 #ff4f00 포인터. IBM Plex Sans KR.
    LAYOUT: 위 업로드 줄, 아래 왼쪽 도면 오른쪽 표제란(합계·다운로드), 그 아래 요약표·확인 목록·매핑표. */
-:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--paper:light-dark(#ffffff,#1d1f22);--ink:light-dark(#16181d,#eceef1);--mute:light-dark(#5d626b,#9aa0a8);--line:light-dark(#cfd2d6,#33363b);--grid:light-dark(#eef0f2,#24272b);--acc:#ff4f00;--fx:light-dark(#d7dade,#3a3e44)}
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--paper:light-dark(#ffffff,#1d1f22);--ink:light-dark(#16181d,#eceef1);--mute:light-dark(#5d626b,#9aa0a8);--line:light-dark(#cfd2d6,#33363b);--grid:light-dark(#eef0f2,#24272b);--acc:#ff4f00;--fx:light-dark(#d7dade,#3a3e44);--off:light-dark(#b8bcc2,#4b5058)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;overflow-x:clip}
@@ -53,7 +53,7 @@ button:disabled{opacity:.45;cursor:default}
 .big{font-size:44px;font-weight:700;line-height:1.05;font-variant-numeric:tabular-nums}
 .pair{display:grid;grid-template-columns:1fr 1fr}
 .pair>div+div{border-left:1px solid var(--line);padding-left:16px}
-.pair3{display:grid;grid-template-columns:1fr 1fr 1fr}.pair3>div+div{border-left:1px solid var(--line);padding-left:12px}
+.pair3{display:grid;grid-template-columns:1fr 1fr 1fr 1fr}.pair3>div+div{border-left:1px solid var(--line);padding-left:12px}
 .mid{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
 .insp{font-size:14px;display:grid;gap:6px}
 .insp b{font-weight:600}
@@ -113,7 +113,7 @@ summary{cursor:pointer;font-weight:700;font-size:18px;min-height:44px;display:fl
     <div class="plan" id="plan"><div class="focusbar hidden" id="focusBar"><span><span class="chip" id="focusChip"></span><b id="focusTxt"></b> 강조 중</span><button id="focusClear">전체 보기</button></div><div class="empty" id="planEmpty">DXF를 올리면 여기에 곤돌라 평면이 그려져요.<br>면마다 카테고리 색으로 칠해지고, 확인이 필요한 면은 주황 테두리로 표시돼요.</div></div>
     <div class="tb">
       <div><div class="k">총 면수</div><div class="big" id="tTotal">–</div></div>
-      <div class="pair3"><div><div class="k">벽면</div><div class="mid" id="tWall">–</div></div><div><div class="k">중앙</div><div class="mid" id="tCenter">–</div></div><div><div class="k">특화집기</div><div class="mid" id="tSpecial">–</div></div></div>
+      <div class="pair3"><div><div class="k">벽면</div><div class="mid" id="tWall">–</div></div><div><div class="k">중앙</div><div class="mid" id="tCenter">–</div></div><div><div class="k">특화집기</div><div class="mid" id="tSpecial">–</div></div><div><div class="k">기타집기</div><div class="mid" id="tOther">–</div></div></div>
       <div><div class="k">확인 필요</div><div class="mid" id="tCheck">–</div><div class="muted" id="tCheckNote">자동 판정한 면 중 한 번 봐야 할 면</div></div>
       <div><button class="pri" id="dl" disabled style="width:100%">엑셀 내려받기</button><div class="muted" id="dlNote" style="margin-top:6px"></div></div>
       <div class="insp" id="insp"><span class="muted">도면에서 면을 누르면 정보가 여기 나와요.</span></div>
@@ -124,7 +124,7 @@ summary{cursor:pointer;font-weight:700;font-size:18px;min-height:44px;display:fl
   <div class="grid2" id="results">
     <div class="card">
       <div class="row" style="justify-content:space-between;margin-bottom:12px"><h2 style="margin:0">카테고리별 면수</h2><button id="focusClear2" class="hidden" style="min-height:36px">강조 해제</button></div>
-      <div class="scroll" style="max-height:none"><table id="sum"><thead><tr><th>카테고리</th><th class="n">벽면</th><th class="n">중앙</th><th class="n">특화집기</th><th class="n">합계</th></tr></thead><tbody><tr><td colspan="5" class="muted">아직 도면이 없어요.</td></tr></tbody></table></div>
+      <div class="scroll" style="max-height:none"><table id="sum"><thead><tr><th>카테고리</th><th class="n">벽면</th><th class="n">중앙</th><th class="n">특화집기</th><th class="n">기타집기</th><th class="n">합계</th></tr></thead><tbody><tr><td colspan="6" class="muted">아직 도면이 없어요.</td></tr></tbody></table></div>
       <p class="muted" style="margin-top:8px">행을 누르면 도면에서 해당 카테고리 면이 강조돼요. 같은 행을 다시 누르거나, 도면 빈 곳·Esc·전체 보기로 해제해요.</p>
     </div>
     <div class="card">
@@ -142,7 +142,7 @@ summary{cursor:pointer;font-weight:700;font-size:18px;min-height:44px;display:fl
     <div class="row" style="justify-content:space-between;margin-bottom:8px"><h2 style="margin:0">세부 카테고리별 면수</h2><span class="muted" id="subNote"></span></div>
     <p class="muted" style="margin-bottom:10px">면 앞에 적힌 품목명 기준이에요. 띄어쓰기만 다른 이름은 하나로 묶고, 한 면에 두 품목이 적힌 경우는 "A / B"처럼 하나의 세부 카테고리로 세요. 위 카테고리 표에서 행을 누르면 그 카테고리만 보여요.</p>
     <label class="f" style="margin-bottom:8px;max-width:360px">찾기<input type="text" id="subQ" placeholder="세부 카테고리나 카테고리"></label>
-    <div class="scroll"><table id="sub"><thead><tr><th>카테고리</th><th>세부 카테고리</th><th class="n">벽면</th><th class="n">중앙</th><th class="n">특화집기</th><th class="n">합계</th></tr></thead><tbody><tr><td colspan="6" class="muted">아직 도면이 없어요.</td></tr></tbody></table></div>
+    <div class="scroll"><table id="sub"><thead><tr><th>카테고리</th><th>세부 카테고리</th><th class="n">벽면</th><th class="n">중앙</th><th class="n">특화집기</th><th class="n">기타집기</th><th class="n">합계</th></tr></thead><tbody><tr><td colspan="7" class="muted">아직 도면이 없어요.</td></tr></tbody></table></div>
   </section>
 
   <details id="detWrap"><summary>면별 상세 (<span id="detN">0</span>면)</summary>
@@ -168,7 +168,9 @@ summary{cursor:pointer;font-weight:700;font-size:18px;min-height:44px;display:fl
     <div class="card" style="margin-top:8px"><ul style="margin:0;padding-left:20px">
       <li>양면 곤돌라 1칸 = 2면, 벽면 집기·GE(편면) 집기 1칸 = 1면.</li>
       <li>집기 코드 끝 숫자가 높이예요(26 → 2600mm). 2100 이상은 벽면, 그 외와 GE 엔드는 중앙.</li>
-      <li>특화집기(식품 평대 4면, 화장품 TOP 6면, 패션 게이트·특화집기·원형 집기 각 2면, 인형·문구·디즈니·원예·파티·여행 엔드 평대, 도자기·반려 평대 각 2면, ACC 엔드·일본상품 엔드 1면, 건강기능식품 엔드 3면)는 특화집기 열에 따로 세요.</li>
+      <li>특화집기는 특화집기 열에 따로 세요(26년 특화 집기 매핑표 기준): 중앙형 평대(식품·도자기·유리·화장품·반려·내추럴·홈카페·원예·캠핑·문구 평대, 패션게이트 좌·우, 중앙형 평대) 6면, 앤드형 평대(식품·인형·디즈니·문구·원예·파티·여행·반려·유리·내추럴 엔드, 건강기능식품 엔드, 계단식 평대) 3면, 화장품 TOP 6면, 패션 특화집기 2면, 패션 엔드형 게이트·ACC 엔드·일본상품 엔드 1면.</li>
+      <li>기타집기는 기타집기 열에 따로 세요: 2단벌크 2면, 문구 회전매대·키링 집기·더미매대·4단행사집기·훌라후프집기·계산대 연계집기 1면. 블록이 없으면 집기 레이어의 글씨(예: '2단벌크 900*700')로 찾아요. 슬라이딩 집기·냉동고는 놓인 중앙 곤돌라 면수에 포함돼서 따로 세지 않아요.</li>
+      <li>카테고리가 정해지지 않은 집기(중앙형 평대, 계단식 평대, 홈카페 평대, 2단벌크 등)는 집기 글씨나 가장 가까운 품목명으로 분류하고, 없으면 미분류로 둬요. 면을 눌러 바꿀 수 있어요.</li>
       <li>매핑표에 없는 특화집기와, 특화집기 안에 들어 있는 곤돌라 블록은 따로 세지 않아요.</li>
       <li>집기 블록은 이름이 코드(G-9-17)이거나 블록 안에 코드 글자가 들어 있으면 인식해요.</li>
       <li>품목명이 하나도 없는 곤돌라(붙어 있는 집기 묶음 전체)는 시즌으로 분류해요.</li>
@@ -228,32 +230,75 @@ window.GFC_STANDALONE=true;window.GFC_MAPDATE="2026-12-03";window.GFC_SEED=[{"k"
     ["바구니","수납"],["수납","수납"],["템파보드","수납"],["네트망","수납"],["행거","수납"],["정리","수납"],["커버","홈데코"]
   ];
 
-  // special fixtures counted in their own column (from the special-fixture mapping sheet)
+  // special fixtures counted in their own column (26년 특화 집기 평면 정리 블록 10.31 면수환산)
+  // 특화집기: 중앙형 평대 = 6면, 앤드(엔드)형 평대 = 3면 · 기타집기: 1면 / 2면짜리
   // match: normalized block name contains key (spaces and leading numbers removed). Longer keys first.
+  // cat null = taken from the nearest category label (or 미분류)
+  const C6 = 6, E3 = 3;
   const SPECIAL_RULES = [
-    { key: "식품엔드평대", name: "식품 엔드 평대", cat: "식품", n: 2 },
-    { key: "식품평대", name: "식품 평대", cat: "식품", n: 4 },
-    { key: "패션게이트", name: "패션 게이트", cat: "패션", n: 2 },
-    { key: "인형엔드평대", name: "인형 엔드 평대", cat: "완구/인형/디즈니/캐릭터", n: 2 },
-    { key: "문구엔드평대", name: "문구 엔드 평대", cat: "문구", n: 2 },
-    { key: "디즈니엔드평대", name: "디즈니 엔드 평대", cat: "완구/인형/디즈니/캐릭터", n: 2 },
-    { key: "원예엔드평대", name: "원예 엔드 평대", cat: "원예/조화", n: 2 },
-    { key: "도자기평대", name: "도자기 평대", cat: "도자기/유리", n: 2 },
+    // 앤드형 평대 (3면)
+    { key: "식품엔드평대", name: "식품 엔드 평대", cat: "식품", n: E3 },
+    { key: "인형엔드평대", name: "인형 엔드 평대", cat: "완구/인형/디즈니/캐릭터", n: E3 },
+    { key: "디즈니엔드평대", name: "디즈니 엔드 평대", cat: "완구/인형/디즈니/캐릭터", n: E3 },
+    { key: "문구엔드평대", name: "문구 엔드 평대", cat: "문구", n: E3 },
+    { key: "원예엔드평대", name: "원예 엔드 평대", cat: "원예/조화", n: E3 },
+    { key: "파티엔드평대", name: "파티 엔드 평대", cat: "택배/폴꾸/포장/파티", n: E3 },
+    { key: "여행엔드평대", name: "여행 엔드 평대", cat: "여행", n: E3 },
+    { key: "내추럴앤드형평대", name: "내추럴 엔드 평대", cat: "내추럴", n: E3 },
+    { key: "내추럴엔드평대", name: "내추럴 엔드 평대", cat: "내추럴", n: E3 },
+    { key: "건강기능식품엔드", name: "건강기능식품 엔드", cat: "건강코너", n: E3 },
+    { key: "건기식엔드", name: "건강기능식품 엔드", cat: "건강코너", n: E3 },
+    { key: "반려엔드평대", name: "반려 엔드 평대", cat: "반려동물", n: E3 },
+    { key: "평대151", name: "반려 엔드 평대", cat: "반려동물", n: E3, exact: true },
+    { key: "유리엔드평대", name: "유리 엔드 평대", cat: "도자기/유리", n: E3 },
+    { key: "sahdfksaf", name: "유리 엔드 평대", cat: "도자기/유리", n: E3, exact: true },
+    { key: "계단식평대", name: "계단식 평대", cat: null, n: E3 },
     { key: "ACC엔드", name: "ACC 엔드", cat: "ACC", n: 1 },
-    { key: "파티엔드평대", name: "파티 엔드 평대", cat: "택배/폴꾸/포장/파티", n: 2 },
-    { key: "여행엔드평대", name: "여행 엔드 평대", cat: "여행", n: 2 },
-    { key: "반려평대", name: "반려 평대", cat: "반려동물", n: 2 },
     { key: "일본상품엔드", name: "일본상품 엔드", cat: "일본상품", n: 1 },
-    { key: "건강기능식품엔드", name: "건강기능식품 엔드", cat: "건강코너", n: 3 },
-    { key: "건기식엔드", name: "건강기능식품 엔드", cat: "건강코너", n: 3 },
+    // 중앙형 평대 (6면)
+    { key: "식품평대", name: "식품 평대", cat: "식품", n: C6 },
+    { key: "도자기평대", name: "도자기 평대", cat: "도자기/유리", n: C6 },
+    { key: "유리평대", name: "유리 평대", cat: "도자기/유리", n: C6 },
+    { key: "미용평대", name: "화장품 평대", cat: "화장품/미용", n: C6 },
+    { key: "화장품평대", name: "화장품 평대", cat: "화장품/미용", n: C6 },
+    { key: "zw$3177", name: "화장품 평대(중소형)", cat: "화장품/미용", n: C6, exact: true },
+    { key: "반려평대", name: "반려 평대", cat: "반려동물", n: C6 },
+    { key: "내추럴평대", name: "내추럴 평대", cat: "내추럴", n: C6 },
+    { key: "패션게이트", name: "패션 게이트", cat: "패션", n: C6 },
+    { key: "홈카페평대", name: "홈카페 평대", cat: null, n: C6 },
+    { key: "원예평대", name: "원예 평대", cat: "원예/조화", n: C6 },
+    { key: "캠핑평대", name: "캠핑 평대", cat: "캠핑", n: C6 },
+    { key: "문구평대", name: "문구 평대", cat: "문구", n: C6 },
+    { key: "중앙형평대", name: "중앙형 평대", cat: null, n: C6 },
+    // 기타집기 (blocks)
+    { key: "문구회전매대", name: "문구 회전매대", cat: "문구", n: 1, group: "기타집기", round: true },
+    { key: "agsgshfh", name: "계산대 연계집기", cat: null, n: 1, group: "기타집기", exact: true },
+    // any other 엔드/앤드 평대 block follows the 앤드형 rule
+    { key: "엔드평대", name: "엔드 평대", cat: null, n: E3 },
+    { key: "앤드평대", name: "엔드 평대", cat: null, n: E3 },
+  ];
+  // 기타집기 drawn as lines with a label on a fixture layer (not on the category layer)
+  const OTHER_TEXT_RULES = [
+    { re: /2단\s*벌크/, name: "2단벌크", n: 2 },
+    { re: /회전\s*매대/, name: "문구 회전매대", cat: "문구", n: 1, round: true },
+    { re: /키링\s*\|?\s*집기/, name: "키링 집기", n: 1, round: true },
+    { re: /더미\s*매대/, name: "더미매대", n: 1 },
+    { re: /행사\s*집기/, name: "4단행사집기", n: 1 },
+    { re: /훌라\s*후프/, name: "훌라후프집기", cat: "홈트/스포츠", n: 1 },
+    { re: /연계\s*집기/, name: "계산대 연계집기", n: 1 },
+  ];
+  // 특화집기 written only as a label (no block)
+  const SPECIAL_TEXT_RULES = [
+    { re: /계단식\s*평대/, name: "계단식 평대", n: E3 },
+    { re: /[앤엔]드\s*평대/, name: "엔드 평대", n: E3 },
   ];
   const SPECIAL_TOP = { name: "화장품 TOP 집기", cat: "화장품/미용", n: 6 };      // block holding '화장품 TOP'
   const SPECIAL_FASHION_STAND = { name: "패션 특화집기", cat: "패션", n: 2 };   // zw$5DD7-type stand
-  const SPECIAL_FASHION_ROUND = { name: "패션 원형 집기", cat: "패션", n: 2 };  // pair of round displays (circles on 곤도라 layer)
+  const SPECIAL_FASHION_ROUND = { name: "패션 엔드형 게이트", cat: "패션", n: 1 };  // 패션 엔드형 게이트: two round displays (circles on 곤도라 layer) under a bar
   const normName = (n) => String(n || "").replace(/^[\d.\-\s]+/, "").replace(/\s/g, "");
   function specialRule(name, blk, wb) {
-    const k = normName(name);
-    const r = SPECIAL_RULES.find((x) => k.includes(x.key));
+    const k = normName(name), raw = String(name || "").replace(/\s/g, "");
+    const r = SPECIAL_RULES.find((x) => (x.exact ? raw === x.key : k.includes(x.key)));
     if (r) return r;
     const subs = (blk.entities || []).filter((e) => e.type === "INSERT").map((e) => e.name);
     if (subs.includes("화장품 TOP")) return SPECIAL_TOP;
@@ -275,6 +320,19 @@ window.GFC_STANDALONE=true;window.GFC_MAPDATE="2026-12-03";window.GFC_SEED=[{"k"
     for (const e of ents) {
       if (e.vertices) e.vertices.forEach(add);
       if (e.type === "LINE") { add(e.vertices ? null : e.start); add(e.end); }
+    }
+    return isFinite(x0) ? { x0, y0, x1, y1 } : null;
+  }
+
+  // a block made only of other blocks (e.g. 패션게이트_좌): its box from the nested blocks, in its own coordinates
+  function nestedBBox(blk, blocks, depth) {
+    if (depth > 3) return null;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const e of blk.entities || []) {
+      if (e.type !== "INSERT" || !blocks[e.name]) continue;
+      const sub = blocks[e.name], lb = bboxOf(sub.entities || []) || nestedBBox(sub, blocks, depth + 1); if (!lb) continue;
+      const base = sub.position || { x: 0, y: 0 };
+      for (const p of [{ x: lb.x0, y: lb.y0 }, { x: lb.x1, y: lb.y0 }, { x: lb.x1, y: lb.y1 }, { x: lb.x0, y: lb.y1 }]) { const q = xf(e, base, p); x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }
     }
     return isFinite(x0) ? { x0, y0, x1, y1 } : null;
   }
@@ -354,13 +412,13 @@ window.GFC_STANDALONE=true;window.GFC_MAPDATE="2026-12-03";window.GFC_SEED=[{"k"
     const specials = [], fixtures = [], others = [], countedSpecials = [];
     for (const ins of inserts) {
       const blk = blocks[ins.name]; if (!blk) continue;
-      const lb = bboxOf(blk.entities || []); if (!lb) continue;
+      const lb = bboxOf(blk.entities || []) || nestedBBox(blk, blocks, 0); if (!lb) continue;
       const base = blk.position || { x: 0, y: 0 };
       const corners = [{ x: lb.x0, y: lb.y0 }, { x: lb.x1, y: lb.y0 }, { x: lb.x1, y: lb.y1 }, { x: lb.x0, y: lb.y1 }].map((p) => xf(ins, base, p));
       const xs = corners.map((c) => c.x), ys = corners.map((c) => c.y);
       const wb = { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
       const sr = specialRule(ins.name, blk, wb);
-      if (sr) { countedSpecials.push({ block: ins.name, name: sr.name, cat: sr.cat, n: sr.n, wb }); specials.push({ name: ins.name, wb, counted: true }); continue; }
+      if (sr) { countedSpecials.push({ block: ins.name, name: sr.name, cat: sr.cat, n: sr.n, group: sr.group || "특화집기", round: !!sr.round, wb }); specials.push({ name: ins.name, wb, counted: true }); continue; }
       if (/엔드/.test(ins.name)) { specials.push({ name: ins.name, wb }); continue; }
       const code = blockCode(blk);
       if (!code) {
@@ -381,8 +439,49 @@ window.GFC_STANDALONE=true;window.GFC_MAPDATE="2026-12-03";window.GFC_SEED=[{"k"
         used.add(i); used.add(j);
         const o = cs[j], r = c.radius;
         const wb = { x0: Math.min(c.center.x, o.center.x) - r, y0: Math.min(c.center.y, o.center.y) - r, x1: Math.max(c.center.x, o.center.x) + r, y1: Math.max(c.center.y, o.center.y) + r };
-        countedSpecials.push({ block: "원형 집기", ...SPECIAL_FASHION_ROUND, wb });
+        countedSpecials.push({ block: "패션 엔드형 게이트", ...SPECIAL_FASHION_ROUND, group: "특화집기", wb });
         specials.push({ name: SPECIAL_FASHION_ROUND.name, wb, counted: true });
+      });
+    }
+    {
+      // 기타집기 / label-only 특화집기: one fixture per label on a fixture layer; its outline is the nearest small
+      // closed shape (or a box round the label). A label next to a counted block describes that block.
+      const boxes = (dxf.entities || []).filter((e) => (e.type === "LWPOLYLINE" || e.type === "POLYLINE") && e.vertices && e.vertices.length >= 4).map((e) => {
+        const xs = e.vertices.map((v) => v.x), ys = e.vertices.map((v) => v.y);
+        return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+      }).filter((b) => { const w = b.x1 - b.x0, h = b.y1 - b.y0; return w >= 200 && h >= 200 && w <= 2500 && h <= 2500; });
+      const circles = (dxf.entities || []).filter((e) => e.type === "CIRCLE" && e.radius >= 150 && e.radius <= 600).map((e) => ({ x0: e.center.x - e.radius, y0: e.center.y - e.radius, x1: e.center.x + e.radius, y1: e.center.y + e.radius }));
+      const shapes = boxes.concat(circles);
+      const dBox = (p, b) => Math.hypot(Math.max(0, b.x0 - p.x, p.x - b.x1), Math.max(0, b.y0 - p.y, p.y - b.y1));
+      const nearCounted = (p, r) => countedSpecials.some((c) => !c.fromText && dBox(p, c.wb) < r); // a label beside a counted block names that block
+      for (const e of dxf.entities || []) {
+        if (e.type !== "MTEXT" && e.type !== "TEXT") continue;
+        if (/카테고리|category|글씨|text|txt|dim|치수/i.test(e.layer || "")) continue; // category / note labels
+        const t = cleanMText(e.text || "").replace(/\s+/g, " ").trim(); if (!t) continue;
+        const ot = OTHER_TEXT_RULES.find((r) => r.re.test(t)), st = ot ? null : SPECIAL_TEXT_RULES.find((r) => r.re.test(t));
+        const rule = ot || st; if (!rule) continue;
+        const p0 = e.position || e.startPoint; if (!p0) continue;
+        if (nearCounted(p0, 200)) continue; // the label sits on a counted block
+        let best = null, bd = 900;
+        for (const b of rule.round ? circles : shapes) { if (b.used) continue; const d = dBox(p0, b); if (d < bd) { bd = d; best = b; } }
+        if (best) best.used = true;
+        const wb = best ? { ...best } : { x0: p0.x - 300, y0: p0.y - 300, x1: p0.x + 300, y1: p0.y + 300 };
+        countedSpecials.push({ block: t, name: rule.name, cat: rule.cat || null, n: rule.n, group: ot ? "기타집기" : "특화집기", round: !!rule.round, wb, fromText: true, text: t });
+      }
+      // an exploded 화장품 평대 (block broken into lines): its 화장품 POSM labels (W700*D310) sit in two rows of 3
+      const posm = (dxf.entities || []).filter((e) => (e.type === "MTEXT" || e.type === "TEXT") && /화장품\s*POSM/i.test(cleanMText(e.text || ""))).map((e) => e.position || e.startPoint).filter(Boolean);
+      const seen = new Set();
+      posm.forEach((p, i) => {
+        if (seen.has(i)) return;
+        const grp = [i]; seen.add(i);
+        for (let k = 0; k < grp.length; k++) posm.forEach((q, j) => { if (!seen.has(j) && Math.hypot(q.x - posm[grp[k]].x, q.y - posm[grp[k]].y) < 1200) { seen.add(j); grp.push(j); } });
+        if (grp.length < 3) return;
+        const xs = grp.map((j) => posm[j].x), ys = grp.map((j) => posm[j].y);
+        const c = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+        if (nearCounted(c, 200)) return; // still a block (the labels are inside it)
+        const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys), wide = w >= h;
+        const hx = (wide ? w + 1150 : h + 500) / 2, hy = (wide ? h + 500 : w + 1150) / 2; // about 2550 x 880
+        countedSpecials.push({ block: `화장품 POSM ${grp.length}개 (분해된 평대)`, name: "화장품 평대", cat: "화장품/미용", n: 6, group: "특화집기", wb: { x0: c.x - hx, y0: c.y - hy, x1: c.x + hx, y1: c.y + hy }, fromText: true });
       });
     }
     const inside = (a, b) => { const cx = (a.x0 + a.x1) / 2, cy = (a.y0 + a.y1) / 2; return cx > b.x0 && cx < b.x1 && cy > b.y0 && cy < b.y1; };
@@ -418,6 +517,12 @@ window.GFC_STANDALONE=true;window.GFC_MAPDATE="2026-12-03";window.GFC_SEED=[{"k"
       s.blocked = kept.some((o) => o !== f && inRect(p, o));
     }));
     const labels = collectLabels(dxf.entities || []).filter((L) => !kept.some((o) => inRect(L, o)));
+    // a fixture with no fixed category takes the nearest label (the page maps it with its mapping table)
+    for (const sp of countedSpecials) {
+      if (sp.cat) continue;
+      const b = sp.wb; let bd = 2500;
+      for (const L of labels) { const d = Math.hypot(Math.max(0, b.x0 - L.x, L.x - b.x1), Math.max(0, b.y0 - L.y, L.y - b.y1)); if (d < bd) { bd = d; sp.near = L.t; } }
+    }
     // assign each label to the closest face side in front of it
     const DMAX = 1150, TOL = 60;
     const hits = new Map();
@@ -670,7 +775,7 @@ window.GFC_STANDALONE=true;window.GFC_MAPDATE="2026-12-03";window.GFC_SEED=[{"k"
     return best;
   }
 
-  const api = { analyze, categorize, judge, smooth, detectFloors, floorOf, floorWord, hasCosmeticWord, COSMETIC_WORDS, SPECIAL_RULES, DEFAULT_MAP, DEFAULT_CATS, cleanMText };
+  const api = { analyze, categorize, judge, smooth, detectFloors, floorOf, floorWord, hasCosmeticWord, COSMETIC_WORDS, SPECIAL_RULES, OTHER_TEXT_RULES, SPECIAL_TEXT_RULES, DEFAULT_MAP, DEFAULT_CATS, cleanMText };
   if (typeof module !== "undefined") module.exports = api; else root.GFC = api;
 })(this);
 
@@ -707,6 +812,9 @@ const color = (c) => {
   if (!c) return "var(--acc)";
   return `hsl(${(i * 137.508) % 360} 55% 52%)`;
 };
+// while a category is highlighted (미분류 too), every other face is plain gray
+const isOff = (c) => focusCat !== null && (c || "") !== focusCat;
+const OFF = "var(--off)";
 const status = (msg, err) => { const s = $("status"); s.textContent = msg; s.classList.toggle("err", !!err); };
 
 // ---------- file input ----------
@@ -744,7 +852,7 @@ async function load(file) {
     if (!result.faces.length) { status("곤돌라 블록을 찾지 못했어요. 집기가 G-9-17 같은 코드 이름의 블록으로 들어 있는지 확인해주세요.", true); return; }
     classify();
     renderAll();
-    status(`${file.name} · 곤돌라 블록 ${new Set(result.faces.map((f) => f.fi)).size}개 · 특화집기 ${(result.countedSpecials || []).length}개 포함 · 매핑표에 없는 특화집기 ${result.specials.filter((s) => !s.counted).length}개 제외` + (floors.length ? ` · ${floors.length}개 층으로 나눔` : ""));
+    status(`${file.name} · 곤돌라 블록 ${new Set(result.faces.map((f) => f.fi)).size}개 · 특화집기 ${(result.countedSpecials || []).filter((x) => (x.group || "특화집기") === "특화집기").length}개 · 기타집기 ${(result.countedSpecials || []).filter((x) => x.group === "기타집기").length}개 포함 · 매핑표에 없는 특화집기 ${result.specials.filter((s) => !s.counted).length}개 제외` + (floors.length ? ` · ${floors.length}개 층으로 나눔` : ""));
   } catch (err) {
     console.error(err);
     status("도면을 읽다가 문제가 생겼어요. DXF로 다시 저장해서 올려보세요.", true);
@@ -794,11 +902,12 @@ function classify() {
   (result.countedSpecials || []).forEach((sp, k) => {
     for (let n = 0; n < sp.n; n++) {
       const i = faces.length;
-      faces.push({ i, special: sp, code: sp.name, height: 0, wall: false, label: sp.name, src: "특화집기", auto: sp.cat, cat: overrides[i] ?? sp.cat, mixed: false, check: false, floor: G.floorOf(sp.wb, floors) });
+      const auto = sp.cat || (sp.text && G.judge(sp.text, m).cat) || (sp.near && G.judge(sp.near, m).cat) || "";
+      faces.push({ i, special: sp, code: sp.name, height: 0, wall: false, label: sp.name, src: sp.group || "특화집기", auto, cat: overrides[i] ?? auto, mixed: false, check: false, floor: G.floorOf(sp.wb, floors) });
     }
   });
 }
-const kind = (f) => f.special ? "특화집기" : f.wall ? "벽면" : "중앙";
+const kind = (f) => f.special ? (f.special.group || "특화집기") : f.wall ? "벽면" : "중앙";
 
 // ---------- rendering ----------
 function renderFloors() {
@@ -831,15 +940,15 @@ function subRows(list) {
     const c = f.cat || "미분류";
     const name = (f.label || "").replace(/\s+/g, " ").trim() || "(품목명 없음)";
     const key = c + "\u0000" + name.replace(/\s/g, "");
-    if (!m.has(key)) m.set(key, { c, name, w: 0, n: 0, s: 0 });
-    const r = m.get(key); const k = kind(f); if (k === "벽면") r.w++; else if (k === "중앙") r.n++; else r.s++;
+    if (!m.has(key)) m.set(key, { c, name, w: 0, n: 0, s: 0, o: 0 });
+    const r = m.get(key); const k = kind(f); if (k === "벽면") r.w++; else if (k === "중앙") r.n++; else if (k === "기타집기") r.o++; else r.s++;
   }
   const rank = (c) => { const i = order.indexOf(c); return i < 0 ? 999 : i; };
-  return [...m.values()].sort((a, b) => rank(a.c) - rank(b.c) || (b.w + b.n + b.s) - (a.w + a.n + a.s) || a.name.localeCompare(b.name, "ko"));
+  return [...m.values()].sort((a, b) => rank(a.c) - rank(b.c) || (b.w + b.n + b.s + b.o) - (a.w + a.n + a.s + a.o) || a.name.localeCompare(b.name, "ko"));
 }
 function renderSub() {
   const tb = $("sub").tBodies[0];
-  if (!faces.length) { tb.innerHTML = '<tr><td colspan="6" class="muted">아직 도면이 없어요.</td></tr>'; $("subNote").textContent = ""; return; }
+  if (!faces.length) { tb.innerHTML = '<tr><td colspan="7" class="muted">아직 도면이 없어요.</td></tr>'; $("subNote").textContent = ""; return; }
   const q = $("subQ").value.trim().replace(/\s/g, "");
   let rows = subRows();
   if (focusCat !== null) rows = rows.filter((r) => r.c === (focusCat || "미분류"));
@@ -849,12 +958,12 @@ function renderSub() {
   for (const r of rows) {
     if (r.c !== cur) {
       cur = r.c;
-      const g = rows.filter((x) => x.c === cur), w = g.reduce((a, x) => a + x.w, 0), n = g.reduce((a, x) => a + x.n, 0), s = g.reduce((a, x) => a + x.s, 0);
-      html += `<tr class="grp"><td><span class="chip" style="background:${color(cur === "미분류" ? "" : cur)}"></span>${esc(cur)}</td><td>${g.length}개</td><td class="n">${w}</td><td class="n">${n}</td><td class="n">${s}</td><td class="n">${w + n + s}</td></tr>`;
+      const g = rows.filter((x) => x.c === cur), w = g.reduce((a, x) => a + x.w, 0), n = g.reduce((a, x) => a + x.n, 0), s = g.reduce((a, x) => a + x.s, 0), o = g.reduce((a, x) => a + x.o, 0);
+      html += `<tr class="grp"><td><span class="chip" style="background:${color(cur === "미분류" ? "" : cur)}"></span>${esc(cur)}</td><td>${g.length}개</td><td class="n">${w}</td><td class="n">${n}</td><td class="n">${s}</td><td class="n">${o}</td><td class="n">${w + n + s + o}</td></tr>`;
     }
-    html += `<tr><td></td><td>${esc(r.name)}</td><td class="n">${r.w}</td><td class="n">${r.n}</td><td class="n">${r.s}</td><td class="n">${r.w + r.n + r.s}</td></tr>`;
+    html += `<tr><td></td><td>${esc(r.name)}</td><td class="n">${r.w}</td><td class="n">${r.n}</td><td class="n">${r.s}</td><td class="n">${r.o}</td><td class="n">${r.w + r.n + r.s + r.o}</td></tr>`;
   }
-  tb.innerHTML = html || '<tr><td colspan="6" class="muted">맞는 세부 카테고리가 없어요.</td></tr>';
+  tb.innerHTML = html || '<tr><td colspan="7" class="muted">맞는 세부 카테고리가 없어요.</td></tr>';
 }
 
 const isDone = (fc) => { if (!fc.check) return false; const s = exact(fc.label); return (s && s.c === fc.cat) || overrides[fc.i] !== undefined; };
@@ -862,8 +971,8 @@ const isPending = (fc) => fc.check && !isDone(fc);
 function renderTotals() {
   const faces = V();
   if (!faces.length) { $("dl").disabled = true; $("dlNote").textContent = downloads ? "" : ""; return; }
-  const w = faces.filter((f) => kind(f) === "벽면").length, sp = faces.filter((f) => f.special).length;
-  $("tTotal").textContent = faces.length; $("tWall").textContent = w; $("tCenter").textContent = faces.length - w - sp; $("tSpecial").textContent = sp;
+  const w = faces.filter((f) => kind(f) === "벽면").length, sp = faces.filter((f) => kind(f) === "특화집기").length, ot = faces.filter((f) => kind(f) === "기타집기").length;
+  $("tTotal").textContent = faces.length; $("tWall").textContent = w; $("tCenter").textContent = faces.length - w - sp - ot; $("tSpecial").textContent = sp; $("tOther").textContent = ot;
   const pend = faces.filter(isPending).length, done = faces.filter(isDone).length;
   $("tCheck").textContent = `${pend}면`;
   $("tCheckNote").textContent = pend ? (done ? `확인 완료 ${done}면` : "자동 판정한 면 중 한 번 봐야 할 면") : (done ? `모두 확인했어요 · 확인 완료 ${done}면` : "확인할 면이 없어요");
@@ -894,8 +1003,11 @@ function renderPlan() {
   spx.filter((sp) => !sp.counted).forEach((sp) => { const b = sp.wb; s += `<rect x="${b.x0 - x0}" y="${y1 - b.y1}" width="${b.x1 - b.x0}" height="${b.y1 - b.y0}" fill="var(--mute)" fill-opacity=".25" stroke="var(--mute)" stroke-width="20"><title>${esc(sp.name)} (특화집기 · 매핑표에 없어 면수 제외)</title></rect>`; });
   (result.countedSpecials || []).filter((sp) => onFl(sp.wb)).forEach((sp) => {
     const b = sp.wb, fc = faces.find((f) => f.special === sp), c = fc ? fc.cat : sp.cat;
-    const dim = focusCat !== null && c !== focusCat ? ' opacity=".12"' : "";
-    s += `<rect class="face" data-i="${fc ? fc.i : ""}" style="cursor:pointer" x="${b.x0 - x0}" y="${y1 - b.y1}" width="${b.x1 - b.x0}" height="${b.y1 - b.y0}" rx="60" fill="${color(c)}" fill-opacity=".55" stroke="${color(c)}" stroke-width="40"${dim}><title>${esc(sp.name + " · " + c + " · " + sp.n + "면 (특화집기)")}</title></rect>`;
+    const off = isOff(c), col = off ? OFF : color(c);
+    const shape = sp.round // 회전매대·키링 집기: drawn round, as in the drawing
+      ? `<circle class="face" data-i="${fc ? fc.i : ""}" style="cursor:pointer" cx="${(b.x0 + b.x1) / 2 - x0}" cy="${y1 - (b.y0 + b.y1) / 2}" r="${Math.max(150, Math.min(b.x1 - b.x0, b.y1 - b.y0) / 2)}"`
+      : `<rect class="face" data-i="${fc ? fc.i : ""}" style="cursor:pointer" x="${b.x0 - x0}" y="${y1 - b.y1}" width="${b.x1 - b.x0}" height="${b.y1 - b.y0}" rx="60"`;
+    s += `${shape} fill="${col}" fill-opacity="${off ? ".5" : ".55"}" stroke="${col}" stroke-width="40"><title>${esc(sp.name + " · " + (c || "미분류") + " · " + sp.n + "면 (" + (sp.group || "특화집기") + ")")}</title></${sp.round ? "circle" : "rect"}>`;
   });
   fx.forEach((f) => { s += `<polygon points="${f.corners.map(P).join(" ")}" fill="var(--fx)" stroke="var(--paper)" stroke-width="30"/>`; });
   faces.forEach((fc) => {
@@ -904,10 +1016,10 @@ function renderPlan() {
     const a = sd.A, b = { x: a.x + sd.ux * sd.w, y: a.y + sd.uy * sd.w }, o = 190, ins = 25;
     const pts = [{ x: a.x + sd.ux * ins, y: a.y + sd.uy * ins }, { x: b.x - sd.ux * ins, y: b.y - sd.uy * ins }];
     const poly = [pts[0], pts[1], { x: pts[1].x + sd.nx * o, y: pts[1].y + sd.ny * o }, { x: pts[0].x + sd.nx * o, y: pts[0].y + sd.ny * o }];
-    const dim = focusCat && fc.cat !== focusCat ? ' opacity=".12"' : "";
+    const off = isOff(fc.cat);
     const sel = selFace === fc.i;
-    const strokeC = sel ? "var(--ink)" : isPending(fc) ? "var(--acc)" : "none";
-    s += `<polygon class="face" data-i="${fc.i}" points="${poly.map(P).join(" ")}" fill="${color(fc.cat)}" stroke="${strokeC}" stroke-width="${sel ? 70 : 45}"${dim} style="cursor:pointer"><title>${esc((fc.cat || "미분류") + " · " + fc.code + (fc.label ? " · " + fc.label : ""))}</title></polygon>`;
+    const strokeC = sel ? "var(--ink)" : isPending(fc) && !off ? "var(--acc)" : "none";
+    s += `<polygon class="face" data-i="${fc.i}" points="${poly.map(P).join(" ")}" fill="${off ? OFF : color(fc.cat)}" stroke="${strokeC}" stroke-width="${sel ? 70 : 45}" style="cursor:pointer"><title>${esc((fc.cat || "미분류") + " · " + fc.code + (fc.label ? " · " + fc.label : ""))}</title></polygon>`;
   });
   // floor names over each plan in the all-floors view
   if (curFloor === null && floors.length > 1) {
@@ -951,13 +1063,13 @@ function renderPlan() {
 
 function renderSum() {
   const faces = V();
-  const cnt = (fs) => ["벽면", "중앙", "특화집기"].map((k) => fs.filter((f) => kind(f) === k).length);
-  const rows = cats().map((c) => [c, ...cnt(faces.filter((f) => f.cat === c))]).filter((r) => r[1] + r[2] + r[3] > 0);
+  const cnt = (fs) => ["벽면", "중앙", "특화집기", "기타집기"].map((k) => fs.filter((f) => kind(f) === k).length);
+  const rows = cats().map((c) => [c, ...cnt(faces.filter((f) => f.cat === c))]).filter((r) => r[1] + r[2] + r[3] + r[4] > 0);
   const un = faces.filter((f) => !f.cat);
   if (un.length) rows.push(["", ...cnt(un)]);
-  const [w, n, s] = cnt(faces);
-  $("sum").tBodies[0].innerHTML = rows.map(([c, a, b, d]) => `<tr class="click${focusCat === c ? " hl" : ""}" data-c="${esc(c)}"><td><span class="chip" style="background:${color(c)}"></span>${esc(c || "미분류")}</td><td class="n">${a}</td><td class="n">${b}</td><td class="n">${d}</td><td class="n">${a + b + d}</td></tr>`).join("") +
-    `<tr class="sum"><td>합계</td><td class="n">${w}</td><td class="n">${n}</td><td class="n">${s}</td><td class="n">${faces.length}</td></tr>`;
+  const [w, n, s, o] = cnt(faces);
+  $("sum").tBodies[0].innerHTML = rows.map(([c, a, b, d, e]) => `<tr class="click${focusCat === c ? " hl" : ""}" data-c="${esc(c)}"><td><span class="chip" style="background:${color(c)}"></span>${esc(c || "미분류")}</td><td class="n">${a}</td><td class="n">${b}</td><td class="n">${d}</td><td class="n">${e}</td><td class="n">${a + b + d + e}</td></tr>`).join("") +
+    `<tr class="sum"><td>합계</td><td class="n">${w}</td><td class="n">${n}</td><td class="n">${s}</td><td class="n">${o}</td><td class="n">${faces.length}</td></tr>`;
 }
 function setFocus(c) {
   focusCat = c;
@@ -973,7 +1085,7 @@ $("focusClear2").onclick = () => setFocus(null);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && focusCat !== null) setFocus(null); });
 
 const catSelect = (fc) => `<select data-i="${fc.i}" aria-label="카테고리">${(fc.cat ? [] : ['<option value="">미분류</option>']).concat(cats().map((c) => `<option${c === fc.cat ? " selected" : ""}>${esc(c)}</option>`)).join("")}</select>`;
-const why = (fc) => fc.special ? "특화집기" : fc.far ? "화장품 구역 밖" : fc.smoothed ? "주변 맞춤" : fc.mixed ? "여러 품목" : fc.src === "도면" ? (fc.auto ? "도면" : "매핑 없음") : fc.src;
+const why = (fc) => fc.special ? (fc.special.group || "특화집기") + (fc.special.cat ? "" : fc.auto ? " · 가까운 품목명" : " · 카테고리 없음") : fc.far ? "화장품 구역 밖" : fc.smoothed ? "주변 맞춤" : fc.mixed ? "여러 품목" : fc.src === "도면" ? (fc.auto ? "도면" : "매핑 없음") : fc.src;
 
 function renderChk() {
   const faces = V();
@@ -995,7 +1107,7 @@ function renderDet() {
 function renderInsp() {
   const fc = faces.find((f) => f.i === selFace);
   if (!fc) { $("insp").innerHTML = '<span class="muted">도면에서 면을 누르면 정보가 여기 나와요.</span>'; return; }
-  $("insp").innerHTML = fc.special ? `<div><b>${esc(fc.code)}</b> · 특화집기 · ${fc.special.n}면</div><div>블록: ${esc(fc.special.block)}</div>` : `<div><b>${esc(fc.code)}</b> · ${fc.wall ? "벽면" : "중앙"} · 높이 ${fc.height.toLocaleString()}mm</div><div>품목명: ${esc(fc.label || "-")}</div><div>근거: ${esc(why(fc))}</div>${catSelect(fc)}`;
+  $("insp").innerHTML = fc.special ? `<div><b>${esc(fc.code)}</b> · ${esc(fc.special.group || "특화집기")} · ${fc.special.n}면</div><div>${fc.special.fromText ? "글씨" : "블록"}: ${esc(fc.special.block)}</div>${catSelect(fc)}` : `<div><b>${esc(fc.code)}</b> · ${fc.wall ? "벽면" : "중앙"} · 높이 ${fc.height.toLocaleString()}mm</div><div>품목명: ${esc(fc.label || "-")}</div><div>근거: ${esc(why(fc))}</div>${catSelect(fc)}`;
 }
 
 document.addEventListener("change", async (e) => {
@@ -1109,7 +1221,7 @@ $("dl").onclick = async () => {
   const DC = multi ? 7 : 6, DL = multi ? "G" : "F";
   const ws2 = XL.utils.aoa_to_sheet(det);
   const n = det.length;
-  for (let r = 2; r <= n; r++) ws2["D" + r] = { t: "s", v: det[r - 1][3], f: `IF(C${r}="","특화집기",IF(C${r}>=2100,"벽면","중앙"))` };
+  for (let r = 2; r <= n; r++) if (det[r - 1][2] !== "") ws2["D" + r] = { t: "s", v: det[r - 1][3], f: `IF(C${r}>=2100,"벽면","중앙")` }; // 특화집기·기타집기 rows keep their kind as text
   ws2["!cols"] = [{ wch: 22 }, { wch: 11 }, { wch: 10 }, { wch: 10 }, { wch: 30 }, { wch: 12 }].concat(multi ? [{ wch: 8 }] : []);
   ws2["!autofilter"] = { ref: `A1:${DL}${n}` };
   styleTable(ws2, 1, n, DC);
@@ -1120,75 +1232,73 @@ $("dl").onclick = async () => {
     const crit = fl === null ? "" : `,상세!$G$2:$G$${n},"${fn.replace(/"/g, '""')}"`;
     const used = order.filter((c) => fsAll.some((f) => f.cat === c));
     if (fsAll.some((f) => !f.cat)) used.push("미분류");
-    const sum = [[`${store}${fn ? " " + fn : ""} 카테고리별 곤돌라 면수`], ["기준: 높이 2100mm 이상 = 벽면, 그 외·GE 엔드 = 중앙, 특화집기는 매핑표 면수 · 매핑표에 없는 특화집기 제외 · 상세 시트에서 자동 집계" + (fn ? " · 비중은 매장 전체(모든 층) 면수 대비" : "")], [], ["카테고리", "벽면", "중앙", "특화집기", "합계", fn ? "비중(전체 대비)" : "비중"]];
+    const sum = [[`${store}${fn ? " " + fn : ""} 카테고리별 곤돌라 면수`], ["기준: 높이 2100mm 이상 = 벽면, 그 외·GE 엔드 = 중앙, 특화집기·기타집기는 매핑표 면수 · 매핑표에 없는 특화집기 제외 · 상세 시트에서 자동 집계" + (fn ? " · 비중은 매장 전체(모든 층) 면수 대비" : "")], [], ["카테고리", "벽면", "중앙", "특화집기", "기타집기", "합계", fn ? "비중(전체 대비)" : "비중"]];
     const ws1 = XL.utils.aoa_to_sheet(sum);
+    const KINDS = ["벽면", "중앙", "특화집기", "기타집기"], KC = ["B", "C", "D", "E"];
     used.forEach((c, i) => {
       const r = 5 + i, fs = fsAll.filter((f) => (f.cat || "미분류") === c);
-      const a = fs.filter((f) => kind(f) === "벽면").length, b = fs.filter((f) => kind(f) === "중앙").length, d = fs.filter((f) => f.special).length;
+      const v = KINDS.map((k) => fs.filter((f) => kind(f) === k).length), tot = v.reduce((a, b) => a + b, 0);
       ws1["A" + r] = { t: "s", v: c };
-      ws1["B" + r] = { t: "n", v: a, f: `COUNTIFS(상세!$A$2:$A$${n},$A${r},상세!$D$2:$D$${n},"벽면"${crit})` };
-      ws1["C" + r] = { t: "n", v: b, f: `COUNTIFS(상세!$A$2:$A$${n},$A${r},상세!$D$2:$D$${n},"중앙"${crit})` };
-      ws1["D" + r] = { t: "n", v: d, f: `COUNTIFS(상세!$A$2:$A$${n},$A${r},상세!$D$2:$D$${n},"특화집기"${crit})` };
-      ws1["E" + r] = { t: "n", v: a + b + d, f: `B${r}+C${r}+D${r}` };
+      KINDS.forEach((k, j) => { ws1[KC[j] + r] = { t: "n", v: v[j], f: `COUNTIFS(상세!$A$2:$A$${n},$A${r},상세!$D$2:$D$${n},"${k}"${crit})` }; });
+      ws1["F" + r] = { t: "n", v: tot, f: `B${r}+C${r}+D${r}+E${r}` };
       // share of the whole store (all floors = 100%), so floor sheets add up to the store total
-      ws1["F" + r] = { t: "n", v: faces.length ? (a + b + d) / faces.length : 0, f: fl === null ? `IF($E$${5 + used.length}=0,0,E${r}/$E$${5 + used.length})` : `IF(COUNTA(상세!$A$2:$A$${n})=0,0,E${r}/COUNTA(상세!$A$2:$A$${n}))` };
+      ws1["G" + r] = { t: "n", v: faces.length ? tot / faces.length : 0, f: fl === null ? `IF($F$${5 + used.length}=0,0,F${r}/$F$${5 + used.length})` : `IF(COUNTA(상세!$A$2:$A$${n})=0,0,F${r}/COUNTA(상세!$A$2:$A$${n}))` };
     });
     const t = 5 + used.length;
-    const tw = fsAll.filter((f) => kind(f) === "벽면").length, ts = fsAll.filter((f) => f.special).length;
     ws1["A" + t] = { t: "s", v: "합계" };
-    ws1["B" + t] = { t: "n", v: tw, f: `SUM(B5:B${t - 1})` };
-    ws1["C" + t] = { t: "n", v: fsAll.length - tw - ts, f: `SUM(C5:C${t - 1})` };
-    ws1["D" + t] = { t: "n", v: ts, f: `SUM(D5:D${t - 1})` };
-    ws1["E" + t] = { t: "n", v: fsAll.length, f: `SUM(E5:E${t - 1})` };
-    ws1["F" + t] = { t: "n", v: faces.length ? fsAll.length / faces.length : 0, f: `SUM(F5:F${t - 1})` };
+    KINDS.forEach((k, j) => { ws1[KC[j] + t] = { t: "n", v: fsAll.filter((f) => kind(f) === k).length, f: `SUM(${KC[j]}5:${KC[j]}${t - 1})` }; });
+    ws1["F" + t] = { t: "n", v: fsAll.length, f: `SUM(F5:F${t - 1})` };
+    ws1["G" + t] = { t: "n", v: faces.length ? fsAll.length / faces.length : 0, f: `SUM(G5:G${t - 1})` };
     let last = t;
     // all-floors sheet: a floor-by-floor table under the category table
     if (fl === null && multi) {
       const h = t + 2;
-      ws1["A" + h] = { t: "s", v: "층" }; ws1["B" + h] = { t: "s", v: "벽면" }; ws1["C" + h] = { t: "s", v: "중앙" }; ws1["D" + h] = { t: "s", v: "특화집기" }; ws1["E" + h] = { t: "s", v: "합계" }; ws1["F" + h] = { t: "s", v: "비중" };
+      ["층"].concat(KINDS, ["합계", "비중"]).forEach((x, j) => { ws1["ABCDEFG"[j] + h] = { t: "s", v: x }; });
       floors.forEach((f, k) => {
         const r = h + 1 + k, fs = faces.filter((x) => x.floor === f.id);
-        const a = fs.filter((x) => kind(x) === "벽면").length, b = fs.filter((x) => kind(x) === "중앙").length, d = fs.filter((x) => x.special).length;
+        const v = KINDS.map((kd) => fs.filter((x) => kind(x) === kd).length), tot = v.reduce((a, b) => a + b, 0);
         const q = (kd) => `COUNTIFS(상세!$G$2:$G$${n},$A${r},상세!$D$2:$D$${n},"${kd}")`;
         ws1["A" + r] = { t: "s", v: f.name };
-        ws1["B" + r] = { t: "n", v: a, f: q("벽면") }; ws1["C" + r] = { t: "n", v: b, f: q("중앙") }; ws1["D" + r] = { t: "n", v: d, f: q("특화집기") };
-        ws1["E" + r] = { t: "n", v: a + b + d, f: `B${r}+C${r}+D${r}` };
-        ws1["F" + r] = { t: "n", v: faces.length ? (a + b + d) / faces.length : 0, f: `IF($E$${t}=0,0,E${r}/$E$${t})` };
+        KINDS.forEach((kd, j) => { ws1[KC[j] + r] = { t: "n", v: v[j], f: q(kd) }; });
+        ws1["F" + r] = { t: "n", v: tot, f: `B${r}+C${r}+D${r}+E${r}` };
+        ws1["G" + r] = { t: "n", v: faces.length ? tot / faces.length : 0, f: `IF($F$${t}=0,0,F${r}/$F$${t})` };
       });
       last = h + floors.length;
-      styleTable(ws1, h, last, 6, { pct: [5], boldCol: 4 });
+      styleTable(ws1, h, last, 7, { pct: [6], boldCol: 5 });
     }
-    ws1["!ref"] = `A1:F${last}`;
-    ws1["!cols"] = [{ wch: 26 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }];
-    styleTitle(ws1, 6);
-    styleTable(ws1, 4, t, 6, { total: true, pct: [5], boldCol: 4 });
+    ws1["!ref"] = `A1:G${last}`;
+    ws1["!cols"] = [{ wch: 26 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }];
+    styleTitle(ws1, 7);
+    styleTable(ws1, 4, t, 7, { total: true, pct: [6], boldCol: 5 });
     return ws1;
   };
   const ws1 = summary(null);
   const chk = [["집기 코드", "품목명", "판정 근거", "자동 분류", "최종 분류", "상태"]].concat(faces.filter((f) => f.check).sort((a, b) => isDone(a) - isDone(b)).map((f) => [f.code, f.label || "", why(f), f.auto || "미분류", f.cat || "미분류", isDone(f) ? "확인 완료" : "확인 필요"]));
-  const ex = [["면수에 넣은 특화집기", "카테고리", "면수"]].concat((result.countedSpecials || []).map((s) => [s.name, s.cat, s.n])).concat([[], ["면수에서 뺀 특화집기 (매핑표에 없음)"]]).concat(result.specials.filter((s) => !s.counted).map((s) => [s.name]));
+  const exCat = (sp) => { const f = faces.find((x) => x.special === sp); return (f && f.cat) || "미분류"; };
+  const ex = [["면수에 넣은 특화·기타집기", "카테고리", "면수", "구분"]].concat((result.countedSpecials || []).map((s) => [s.name, exCat(s), s.n, s.group || "특화집기"])).concat([[], ["면수에서 뺀 특화집기 (매핑표에 없음)"]]).concat(result.specials.filter((s) => !s.counted).map((s) => [s.name]));
   const ws3 = XL.utils.aoa_to_sheet(chk.concat([[]], ex));
   ws3["!cols"] = [{ wch: 14 }, { wch: 34 }, { wch: 12 }, { wch: 22 }, { wch: 22 }, { wch: 10 }];
   if (chk.length) styleTable(ws3, 1, chk.length, 6);
-  { const e0 = chk.length + 2; styleTable(ws3, e0, e0 + Math.max(0, (result.countedSpecials || []).length), 3); }
+  { const e0 = chk.length + 2; styleTable(ws3, e0, e0 + Math.max(0, (result.countedSpecials || []).length), 4); }
   const wb = XL.utils.book_new();
   XL.utils.book_append_sheet(wb, ws1, multi ? "요약(전체)" : "요약");
   if (multi) floors.forEach((f) => XL.utils.book_append_sheet(wb, summary(f.id), f.name.replace(/[\\/?*\[\]:]/g, "").slice(0, 31) || `층${f.id + 1}`));
   const sr = subRows(faces);
-  const subAoa = [["카테고리", "세부 카테고리", "벽면", "중앙", "특화집기", "합계"]].concat(sr.map((r) => [r.c, r.name, r.w, r.n, r.s, r.w + r.n + r.s]));
+  const subAoa = [["카테고리", "세부 카테고리", "벽면", "중앙", "특화집기", "기타집기", "합계"]].concat(sr.map((r) => [r.c, r.name, r.w, r.n, r.s, r.o, r.w + r.n + r.s + r.o]));
   const ws4 = XL.utils.aoa_to_sheet(subAoa);
-  for (let r = 2; r <= subAoa.length; r++) ws4["F" + r] = { t: "n", v: subAoa[r - 1][5], f: `C${r}+D${r}+E${r}` };
+  for (let r = 2; r <= subAoa.length; r++) ws4["G" + r] = { t: "n", v: subAoa[r - 1][6], f: `C${r}+D${r}+E${r}+F${r}` };
   const st = subAoa.length + 1;
   ws4["A" + st] = { t: "s", v: "합계" };
   ws4["C" + st] = { t: "n", v: sr.reduce((a, r) => a + r.w, 0), f: `SUM(C2:C${st - 1})` };
   ws4["D" + st] = { t: "n", v: sr.reduce((a, r) => a + r.n, 0), f: `SUM(D2:D${st - 1})` };
   ws4["E" + st] = { t: "n", v: sr.reduce((a, r) => a + r.s, 0), f: `SUM(E2:E${st - 1})` };
-  ws4["F" + st] = { t: "n", v: faces.length, f: `SUM(F2:F${st - 1})` };
-  ws4["!ref"] = `A1:F${st}`;
-  ws4["!cols"] = [{ wch: 22 }, { wch: 30 }, { wch: 8 }, { wch: 8 }, { wch: 9 }, { wch: 8 }];
-  ws4["!autofilter"] = { ref: `A1:F${st - 1}` };
+  ws4["F" + st] = { t: "n", v: sr.reduce((a, r) => a + r.o, 0), f: `SUM(F2:F${st - 1})` };
+  ws4["G" + st] = { t: "n", v: faces.length, f: `SUM(G2:G${st - 1})` };
+  ws4["!ref"] = `A1:G${st}`;
+  ws4["!cols"] = [{ wch: 22 }, { wch: 30 }, { wch: 8 }, { wch: 8 }, { wch: 9 }, { wch: 9 }, { wch: 8 }];
+  ws4["!autofilter"] = { ref: `A1:G${st - 1}` };
   { const cats = sr.map((r) => r.c); let g = 0; const band = [true]; cats.forEach((c, i) => { if (i && c !== cats[i - 1]) g++; band.push(g % 2 === 0); });
-    styleTable(ws4, 1, st, 6, { total: true, boldCol: 5, band: (r) => band[r - 1] }); }
+    styleTable(ws4, 1, st, 7, { total: true, boldCol: 6, band: (r) => band[r - 1] }); }
   XL.utils.book_append_sheet(wb, ws4, "세부카테고리");
   XL.utils.book_append_sheet(wb, ws2, "상세");
   XL.utils.book_append_sheet(wb, ws3, "확인 필요");

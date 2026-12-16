@@ -41,32 +41,75 @@
     ["바구니","수납"],["수납","수납"],["템파보드","수납"],["네트망","수납"],["행거","수납"],["정리","수납"],["커버","홈데코"]
   ];
 
-  // special fixtures counted in their own column (from the special-fixture mapping sheet)
+  // special fixtures counted in their own column (26년 특화 집기 평면 정리 블록 10.31 면수환산)
+  // 특화집기: 중앙형 평대 = 6면, 앤드(엔드)형 평대 = 3면 · 기타집기: 1면 / 2면짜리
   // match: normalized block name contains key (spaces and leading numbers removed). Longer keys first.
+  // cat null = taken from the nearest category label (or 미분류)
+  const C6 = 6, E3 = 3;
   const SPECIAL_RULES = [
-    { key: "식품엔드평대", name: "식품 엔드 평대", cat: "식품", n: 2 },
-    { key: "식품평대", name: "식품 평대", cat: "식품", n: 4 },
-    { key: "패션게이트", name: "패션 게이트", cat: "패션", n: 2 },
-    { key: "인형엔드평대", name: "인형 엔드 평대", cat: "완구/인형/디즈니/캐릭터", n: 2 },
-    { key: "문구엔드평대", name: "문구 엔드 평대", cat: "문구", n: 2 },
-    { key: "디즈니엔드평대", name: "디즈니 엔드 평대", cat: "완구/인형/디즈니/캐릭터", n: 2 },
-    { key: "원예엔드평대", name: "원예 엔드 평대", cat: "원예/조화", n: 2 },
-    { key: "도자기평대", name: "도자기 평대", cat: "도자기/유리", n: 2 },
+    // 앤드형 평대 (3면)
+    { key: "식품엔드평대", name: "식품 엔드 평대", cat: "식품", n: E3 },
+    { key: "인형엔드평대", name: "인형 엔드 평대", cat: "완구/인형/디즈니/캐릭터", n: E3 },
+    { key: "디즈니엔드평대", name: "디즈니 엔드 평대", cat: "완구/인형/디즈니/캐릭터", n: E3 },
+    { key: "문구엔드평대", name: "문구 엔드 평대", cat: "문구", n: E3 },
+    { key: "원예엔드평대", name: "원예 엔드 평대", cat: "원예/조화", n: E3 },
+    { key: "파티엔드평대", name: "파티 엔드 평대", cat: "택배/폴꾸/포장/파티", n: E3 },
+    { key: "여행엔드평대", name: "여행 엔드 평대", cat: "여행", n: E3 },
+    { key: "내추럴앤드형평대", name: "내추럴 엔드 평대", cat: "내추럴", n: E3 },
+    { key: "내추럴엔드평대", name: "내추럴 엔드 평대", cat: "내추럴", n: E3 },
+    { key: "건강기능식품엔드", name: "건강기능식품 엔드", cat: "건강코너", n: E3 },
+    { key: "건기식엔드", name: "건강기능식품 엔드", cat: "건강코너", n: E3 },
+    { key: "반려엔드평대", name: "반려 엔드 평대", cat: "반려동물", n: E3 },
+    { key: "평대151", name: "반려 엔드 평대", cat: "반려동물", n: E3, exact: true },
+    { key: "유리엔드평대", name: "유리 엔드 평대", cat: "도자기/유리", n: E3 },
+    { key: "sahdfksaf", name: "유리 엔드 평대", cat: "도자기/유리", n: E3, exact: true },
+    { key: "계단식평대", name: "계단식 평대", cat: null, n: E3 },
     { key: "ACC엔드", name: "ACC 엔드", cat: "ACC", n: 1 },
-    { key: "파티엔드평대", name: "파티 엔드 평대", cat: "택배/폴꾸/포장/파티", n: 2 },
-    { key: "여행엔드평대", name: "여행 엔드 평대", cat: "여행", n: 2 },
-    { key: "반려평대", name: "반려 평대", cat: "반려동물", n: 2 },
     { key: "일본상품엔드", name: "일본상품 엔드", cat: "일본상품", n: 1 },
-    { key: "건강기능식품엔드", name: "건강기능식품 엔드", cat: "건강코너", n: 3 },
-    { key: "건기식엔드", name: "건강기능식품 엔드", cat: "건강코너", n: 3 },
+    // 중앙형 평대 (6면)
+    { key: "식품평대", name: "식품 평대", cat: "식품", n: C6 },
+    { key: "도자기평대", name: "도자기 평대", cat: "도자기/유리", n: C6 },
+    { key: "유리평대", name: "유리 평대", cat: "도자기/유리", n: C6 },
+    { key: "미용평대", name: "화장품 평대", cat: "화장품/미용", n: C6 },
+    { key: "화장품평대", name: "화장품 평대", cat: "화장품/미용", n: C6 },
+    { key: "zw$3177", name: "화장품 평대(중소형)", cat: "화장품/미용", n: C6, exact: true },
+    { key: "반려평대", name: "반려 평대", cat: "반려동물", n: C6 },
+    { key: "내추럴평대", name: "내추럴 평대", cat: "내추럴", n: C6 },
+    { key: "패션게이트", name: "패션 게이트", cat: "패션", n: C6 },
+    { key: "홈카페평대", name: "홈카페 평대", cat: null, n: C6 },
+    { key: "원예평대", name: "원예 평대", cat: "원예/조화", n: C6 },
+    { key: "캠핑평대", name: "캠핑 평대", cat: "캠핑", n: C6 },
+    { key: "문구평대", name: "문구 평대", cat: "문구", n: C6 },
+    { key: "중앙형평대", name: "중앙형 평대", cat: null, n: C6 },
+    // 기타집기 (blocks)
+    { key: "문구회전매대", name: "문구 회전매대", cat: "문구", n: 1, group: "기타집기", round: true },
+    { key: "agsgshfh", name: "계산대 연계집기", cat: null, n: 1, group: "기타집기", exact: true },
+    // any other 엔드/앤드 평대 block follows the 앤드형 rule
+    { key: "엔드평대", name: "엔드 평대", cat: null, n: E3 },
+    { key: "앤드평대", name: "엔드 평대", cat: null, n: E3 },
+  ];
+  // 기타집기 drawn as lines with a label on a fixture layer (not on the category layer)
+  const OTHER_TEXT_RULES = [
+    { re: /2단\s*벌크/, name: "2단벌크", n: 2 },
+    { re: /회전\s*매대/, name: "문구 회전매대", cat: "문구", n: 1, round: true },
+    { re: /키링\s*\|?\s*집기/, name: "키링 집기", n: 1, round: true },
+    { re: /더미\s*매대/, name: "더미매대", n: 1 },
+    { re: /행사\s*집기/, name: "4단행사집기", n: 1 },
+    { re: /훌라\s*후프/, name: "훌라후프집기", cat: "홈트/스포츠", n: 1 },
+    { re: /연계\s*집기/, name: "계산대 연계집기", n: 1 },
+  ];
+  // 특화집기 written only as a label (no block)
+  const SPECIAL_TEXT_RULES = [
+    { re: /계단식\s*평대/, name: "계단식 평대", n: E3 },
+    { re: /[앤엔]드\s*평대/, name: "엔드 평대", n: E3 },
   ];
   const SPECIAL_TOP = { name: "화장품 TOP 집기", cat: "화장품/미용", n: 6 };      // block holding '화장품 TOP'
   const SPECIAL_FASHION_STAND = { name: "패션 특화집기", cat: "패션", n: 2 };   // zw$5DD7-type stand
-  const SPECIAL_FASHION_ROUND = { name: "패션 원형 집기", cat: "패션", n: 2 };  // pair of round displays (circles on 곤도라 layer)
+  const SPECIAL_FASHION_ROUND = { name: "패션 엔드형 게이트", cat: "패션", n: 1 };  // 패션 엔드형 게이트: two round displays (circles on 곤도라 layer) under a bar
   const normName = (n) => String(n || "").replace(/^[\d.\-\s]+/, "").replace(/\s/g, "");
   function specialRule(name, blk, wb) {
-    const k = normName(name);
-    const r = SPECIAL_RULES.find((x) => k.includes(x.key));
+    const k = normName(name), raw = String(name || "").replace(/\s/g, "");
+    const r = SPECIAL_RULES.find((x) => (x.exact ? raw === x.key : k.includes(x.key)));
     if (r) return r;
     const subs = (blk.entities || []).filter((e) => e.type === "INSERT").map((e) => e.name);
     if (subs.includes("화장품 TOP")) return SPECIAL_TOP;
@@ -88,6 +131,19 @@
     for (const e of ents) {
       if (e.vertices) e.vertices.forEach(add);
       if (e.type === "LINE") { add(e.vertices ? null : e.start); add(e.end); }
+    }
+    return isFinite(x0) ? { x0, y0, x1, y1 } : null;
+  }
+
+  // a block made only of other blocks (e.g. 패션게이트_좌): its box from the nested blocks, in its own coordinates
+  function nestedBBox(blk, blocks, depth) {
+    if (depth > 3) return null;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const e of blk.entities || []) {
+      if (e.type !== "INSERT" || !blocks[e.name]) continue;
+      const sub = blocks[e.name], lb = bboxOf(sub.entities || []) || nestedBBox(sub, blocks, depth + 1); if (!lb) continue;
+      const base = sub.position || { x: 0, y: 0 };
+      for (const p of [{ x: lb.x0, y: lb.y0 }, { x: lb.x1, y: lb.y0 }, { x: lb.x1, y: lb.y1 }, { x: lb.x0, y: lb.y1 }]) { const q = xf(e, base, p); x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }
     }
     return isFinite(x0) ? { x0, y0, x1, y1 } : null;
   }
@@ -167,13 +223,13 @@
     const specials = [], fixtures = [], others = [], countedSpecials = [];
     for (const ins of inserts) {
       const blk = blocks[ins.name]; if (!blk) continue;
-      const lb = bboxOf(blk.entities || []); if (!lb) continue;
+      const lb = bboxOf(blk.entities || []) || nestedBBox(blk, blocks, 0); if (!lb) continue;
       const base = blk.position || { x: 0, y: 0 };
       const corners = [{ x: lb.x0, y: lb.y0 }, { x: lb.x1, y: lb.y0 }, { x: lb.x1, y: lb.y1 }, { x: lb.x0, y: lb.y1 }].map((p) => xf(ins, base, p));
       const xs = corners.map((c) => c.x), ys = corners.map((c) => c.y);
       const wb = { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
       const sr = specialRule(ins.name, blk, wb);
-      if (sr) { countedSpecials.push({ block: ins.name, name: sr.name, cat: sr.cat, n: sr.n, wb }); specials.push({ name: ins.name, wb, counted: true }); continue; }
+      if (sr) { countedSpecials.push({ block: ins.name, name: sr.name, cat: sr.cat, n: sr.n, group: sr.group || "특화집기", round: !!sr.round, wb }); specials.push({ name: ins.name, wb, counted: true }); continue; }
       if (/엔드/.test(ins.name)) { specials.push({ name: ins.name, wb }); continue; }
       const code = blockCode(blk);
       if (!code) {
@@ -194,8 +250,49 @@
         used.add(i); used.add(j);
         const o = cs[j], r = c.radius;
         const wb = { x0: Math.min(c.center.x, o.center.x) - r, y0: Math.min(c.center.y, o.center.y) - r, x1: Math.max(c.center.x, o.center.x) + r, y1: Math.max(c.center.y, o.center.y) + r };
-        countedSpecials.push({ block: "원형 집기", ...SPECIAL_FASHION_ROUND, wb });
+        countedSpecials.push({ block: "패션 엔드형 게이트", ...SPECIAL_FASHION_ROUND, group: "특화집기", wb });
         specials.push({ name: SPECIAL_FASHION_ROUND.name, wb, counted: true });
+      });
+    }
+    {
+      // 기타집기 / label-only 특화집기: one fixture per label on a fixture layer; its outline is the nearest small
+      // closed shape (or a box round the label). A label next to a counted block describes that block.
+      const boxes = (dxf.entities || []).filter((e) => (e.type === "LWPOLYLINE" || e.type === "POLYLINE") && e.vertices && e.vertices.length >= 4).map((e) => {
+        const xs = e.vertices.map((v) => v.x), ys = e.vertices.map((v) => v.y);
+        return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+      }).filter((b) => { const w = b.x1 - b.x0, h = b.y1 - b.y0; return w >= 200 && h >= 200 && w <= 2500 && h <= 2500; });
+      const circles = (dxf.entities || []).filter((e) => e.type === "CIRCLE" && e.radius >= 150 && e.radius <= 600).map((e) => ({ x0: e.center.x - e.radius, y0: e.center.y - e.radius, x1: e.center.x + e.radius, y1: e.center.y + e.radius }));
+      const shapes = boxes.concat(circles);
+      const dBox = (p, b) => Math.hypot(Math.max(0, b.x0 - p.x, p.x - b.x1), Math.max(0, b.y0 - p.y, p.y - b.y1));
+      const nearCounted = (p, r) => countedSpecials.some((c) => !c.fromText && dBox(p, c.wb) < r); // a label beside a counted block names that block
+      for (const e of dxf.entities || []) {
+        if (e.type !== "MTEXT" && e.type !== "TEXT") continue;
+        if (/카테고리|category|글씨|text|txt|dim|치수/i.test(e.layer || "")) continue; // category / note labels
+        const t = cleanMText(e.text || "").replace(/\s+/g, " ").trim(); if (!t) continue;
+        const ot = OTHER_TEXT_RULES.find((r) => r.re.test(t)), st = ot ? null : SPECIAL_TEXT_RULES.find((r) => r.re.test(t));
+        const rule = ot || st; if (!rule) continue;
+        const p0 = e.position || e.startPoint; if (!p0) continue;
+        if (nearCounted(p0, 200)) continue; // the label sits on a counted block
+        let best = null, bd = 900;
+        for (const b of rule.round ? circles : shapes) { if (b.used) continue; const d = dBox(p0, b); if (d < bd) { bd = d; best = b; } }
+        if (best) best.used = true;
+        const wb = best ? { ...best } : { x0: p0.x - 300, y0: p0.y - 300, x1: p0.x + 300, y1: p0.y + 300 };
+        countedSpecials.push({ block: t, name: rule.name, cat: rule.cat || null, n: rule.n, group: ot ? "기타집기" : "특화집기", round: !!rule.round, wb, fromText: true, text: t });
+      }
+      // an exploded 화장품 평대 (block broken into lines): its 화장품 POSM labels (W700*D310) sit in two rows of 3
+      const posm = (dxf.entities || []).filter((e) => (e.type === "MTEXT" || e.type === "TEXT") && /화장품\s*POSM/i.test(cleanMText(e.text || ""))).map((e) => e.position || e.startPoint).filter(Boolean);
+      const seen = new Set();
+      posm.forEach((p, i) => {
+        if (seen.has(i)) return;
+        const grp = [i]; seen.add(i);
+        for (let k = 0; k < grp.length; k++) posm.forEach((q, j) => { if (!seen.has(j) && Math.hypot(q.x - posm[grp[k]].x, q.y - posm[grp[k]].y) < 1200) { seen.add(j); grp.push(j); } });
+        if (grp.length < 3) return;
+        const xs = grp.map((j) => posm[j].x), ys = grp.map((j) => posm[j].y);
+        const c = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+        if (nearCounted(c, 200)) return; // still a block (the labels are inside it)
+        const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys), wide = w >= h;
+        const hx = (wide ? w + 1150 : h + 500) / 2, hy = (wide ? h + 500 : w + 1150) / 2; // about 2550 x 880
+        countedSpecials.push({ block: `화장품 POSM ${grp.length}개 (분해된 평대)`, name: "화장품 평대", cat: "화장품/미용", n: 6, group: "특화집기", wb: { x0: c.x - hx, y0: c.y - hy, x1: c.x + hx, y1: c.y + hy }, fromText: true });
       });
     }
     const inside = (a, b) => { const cx = (a.x0 + a.x1) / 2, cy = (a.y0 + a.y1) / 2; return cx > b.x0 && cx < b.x1 && cy > b.y0 && cy < b.y1; };
@@ -231,6 +328,12 @@
       s.blocked = kept.some((o) => o !== f && inRect(p, o));
     }));
     const labels = collectLabels(dxf.entities || []).filter((L) => !kept.some((o) => inRect(L, o)));
+    // a fixture with no fixed category takes the nearest label (the page maps it with its mapping table)
+    for (const sp of countedSpecials) {
+      if (sp.cat) continue;
+      const b = sp.wb; let bd = 2500;
+      for (const L of labels) { const d = Math.hypot(Math.max(0, b.x0 - L.x, L.x - b.x1), Math.max(0, b.y0 - L.y, L.y - b.y1)); if (d < bd) { bd = d; sp.near = L.t; } }
+    }
     // assign each label to the closest face side in front of it
     const DMAX = 1150, TOL = 60;
     const hits = new Map();
@@ -483,6 +586,6 @@
     return best;
   }
 
-  const api = { analyze, categorize, judge, smooth, detectFloors, floorOf, floorWord, hasCosmeticWord, COSMETIC_WORDS, SPECIAL_RULES, DEFAULT_MAP, DEFAULT_CATS, cleanMText };
+  const api = { analyze, categorize, judge, smooth, detectFloors, floorOf, floorWord, hasCosmeticWord, COSMETIC_WORDS, SPECIAL_RULES, OTHER_TEXT_RULES, SPECIAL_TEXT_RULES, DEFAULT_MAP, DEFAULT_CATS, cleanMText };
   if (typeof module !== "undefined") module.exports = api; else root.GFC = api;
 })(this);
