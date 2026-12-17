@@ -67,6 +67,10 @@ td select{min-height:36px;padding:4px 6px;font-size:14px}
 .scroll{overflow:auto;max-height:420px}
 .muted{color:var(--mute);font-size:13px}
 .notes{font-size:14px;color:var(--acc);display:grid;gap:4px}
+.sugg{display:grid;gap:4px;font-size:13px}.sugg .k{margin-bottom:2px}
+.sugg button{text-align:left;min-height:30px;padding:4px 8px;font-size:13px;background:var(--paper);display:flex;justify-content:space-between;gap:8px}
+.sugg button[aria-pressed="true"]{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.sugg .m{color:var(--muted,#777);font-size:12px}
 .hidden{display:none!important}
 ul.rules{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
 @media(max-width:900px){.top,.grid2{grid-template-columns:minmax(0,1fr)}.sheet{grid-template-columns:minmax(0,1fr)}.plan{border-right:0;border-bottom:1px solid var(--line);min-height:400px}}
@@ -109,6 +113,7 @@ ul.rules{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
       <div class="pair"><div><div class="k">벽면</div><div class="mid" id="tWall">–</div></div><div><div class="k">중앙</div><div class="mid" id="tCenter">–</div></div></div>
       <div class="pair"><div><div class="k">곤돌라</div><div class="mid" id="tUnits">–</div></div><div><div class="k">매장 면적</div><div class="mid" id="tArea">–</div></div></div>
       <div><div class="k">계산대</div><div id="tCo" style="font-size:15px">–</div></div>
+      <div class="sugg hidden" id="sugg"></div>
       <div class="notes hidden" id="notes"></div>
       <div><button class="pri" id="dl" disabled style="width:100%">배치안 DXF 내려받기</button><div class="muted" id="dlNote" style="margin-top:6px"></div></div>
     </div>
@@ -139,7 +144,7 @@ ul.rules{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
         <label class="f">주동선 개수<select id="oMains"><option value="auto" selected>자동 (500평↑ 2개, 900평↑ 3개)</option><option value="1">1개</option><option value="2">2개</option><option value="3">3개</option><option value="4">4개</option></select></label>
         <label class="f">추가 주동선 방향<select id="oMainsDir"><option value="par" selected>첫 주동선과 나란히</option><option value="cross">첫 주동선과 교차</option></select></label>
         <label class="f">주동선 방향<select id="oMainAxis"><option value="auto">입구 기준 자동</option><option value="y">세로</option><option value="x">가로</option></select></label>
-        <label class="f">곤돌라 사이 (최소~최대)<span class="rng"><input type="number" id="oAisle" value="1050" min="1000" max="1600" step="50"><i>~</i><input type="number" id="oAisleMax" value="1200" min="1000" max="1600" step="50"></span></label>
+        <label class="f">곤돌라 사이 (최소~최대)<span class="rng"><input type="number" id="oAisle" value="950" min="900" max="1600" step="50"><i>~</i><input type="number" id="oAisleMax" value="1200" min="1000" max="1600" step="50"></span></label>
         <label class="f">벽면~아일랜드 (최소~최대)<span class="rng"><input type="number" id="oPerim" value="1100" min="1000" max="1600" step="50"><i>~</i><input type="number" id="oPerimMax" value="1300" min="1000" max="1600" step="50"></span></label>
         <label class="f">줄 끊는 통로 (최소~최대)<span class="rng"><input type="number" id="oCross" value="1200" min="1000" max="1600" step="50"><i>~</i><input type="number" id="oCrossMax" value="1500" min="1000" max="1600" step="50"></span></label>
         <label class="f">한 줄 최대 칸수<input type="number" id="oMax" value="8" min="2" max="15" step="1"></label>
@@ -220,7 +225,7 @@ async function load(file) {
     for (const k of Object.keys(layerKind)) delete layerKind[k];
     renderLayers();
     view = null;
-    run();
+    run(true);
   } catch (err) {
     console.error(err);
     status("도면을 읽지 못했어요. DXF가 맞는지, 캐드에서 다시 저장해서 올려주세요.", true);
@@ -250,7 +255,7 @@ const maxGap = () => Math.max(1000, +$("oMaxGap").value || 1600);
 function clampGaps(changed) {
   const mx = maxGap(); const msgs = [];
   GAPS.forEach((id) => {
-    const lo = 1000, hi = mx;
+    const lo = id === "oAisle" ? 900 : 1000, hi = mx;
     $(id).max = hi;
     const v = +$(id).value;
     if (v < lo) { $(id).value = lo; msgs.push(`최소 ${lo}`); }
@@ -269,7 +274,72 @@ let runTimer = 0;
 function schedule() { clearTimeout(runTimer); runTimer = setTimeout(run, 250); }
 ["oWallH", "oCenH", "oHighH", "oAisle", "oPerim", "oCross", "oAisleMax", "oPerimMax", "oCrossMax", "oMax", "oOrient", "oKiosk", "oPos", "oGE", "oCo", "oMain", "oMainH", "oMainAxis", "oMains", "oMainsDir", "oAttach", "oMaxGap", "oEntClear", "oGESize", "oCol", "oColRule", "oSlant", "oWallAuto"].forEach((id) => $(id).addEventListener("change", schedule));
 
-function run() {
+// ---------- 추천 안: other 주동선 layouts tried in the background (about 9s at most), ranked ----------
+const SUGGEST_ON = false;
+let sugg = { id: 0, list: [], picked: -1, running: false, key: "" };
+// settings that change a 안 (곤돌라 사이 is left out: the list itself tries narrower ones and sets it when picked)
+const optKey = (o) => JSON.stringify(Object.assign({}, o, { paths: null, aisle: null }));
+const pathsKey = (ps) => JSON.stringify((ps || []).map((p) => [p.pts.map((q) => [Math.round(q.x), Math.round(q.y)]), !!p.band]));
+function startSuggest(autoPick) {
+  const id = ++sugg.id; sugg.list = []; sugg.picked = -1; sugg.running = true;
+  if (!dxf || !GPlan.suggestPaths) { sugg.running = false; renderSugg(); return; }
+  const o0 = opts(), key = optKey(o0), T = performance.now(); sugg.key = key;
+  let base = null, cands = null, k = 0, refined = false;
+  renderSugg();
+  const finish = () => {
+    sugg.running = false; sugg.list.sort((a, b) => b.score - a.score);
+    const cur = pathsKey(paths); sugg.picked = sugg.list.findIndex((c) => pathsKey(c.paths) === cur);
+    const top = sugg.list[0];
+    // shown right away only if it keeps at least 95% of the faces of the plain auto layout (else it stays in the list)
+    if (autoPick && top && top !== base && !paths.length && top.r.totals.total >= 0.95 * base.r.totals.total) {
+      sugg.picked = 0; paths = top.paths.map((p) => ({ pts: p.pts.map((q) => ({ ...q })), band: p.band }));
+      if (top.r && top.r.opt) $("oAisle").value = top.r.opt.aisle;
+      status(`${fileName} · 추천 1안(${top.r.totals.total}면)을 띄웠어요. 오른쪽 '추천 안'에서 다른 안으로 바꿀 수 있어요.`);
+      res = top.r; renderPathList(); render();
+    }
+    renderSugg();
+  };
+  const step = () => {
+    if (id !== sugg.id) return;
+    try {
+      if (!base) { // the layout with no 주동선 (the one on screen when none is drawn)
+        const r = !paths.length && res ? res : GPlan.plan(dxf, Object.assign({}, o0, { paths: null }));
+        base = { label: "자동 배치(주동선 없이)", paths: [], r, score: GPlan.scorePlan(r), key };
+        sugg.list.push(base); cands = GPlan.suggestPaths(r); renderSugg(); setTimeout(step, 30); return;
+      }
+      if (k >= cands.length && !refined && GPlan.refinePaths) { // round 2 around the best so far
+        refined = true; const top = sugg.list.filter((c) => c !== base).sort((a, b) => b.score - a.score)[0];
+        if (top) cands.push(...GPlan.refinePaths(Object.assign({}, top, { aisle: top.r.opt.aisle })));
+      }
+      if (k >= cands.length || performance.now() - T > 9000) { finish(); return; }
+      const c = cands[k++];
+      const o1 = Object.assign({}, o0, { paths: c.paths, pathTune: false, autoAisle: false }); if (c.aisle) o1.aisle = c.aisle;
+      const r = GPlan.plan(dxf, o1);
+      sugg.list.push({ label: c.label, paths: c.paths, hzL: c.hzL, vdir: c.vdir, dir: c.dir, aisle: r.opt.aisle, r, score: GPlan.scorePlan(r), key });
+    } catch (e) { console.warn(e); if (!base) { sugg.running = false; renderSugg(); return; } }
+    renderSugg(); setTimeout(step, 30);
+  };
+  setTimeout(step, 60);
+}
+function renderSugg() {
+  const el = $("sugg"); if (!el) return;
+  el.classList.toggle("hidden", !sugg.list.length && !sugg.running);
+  const L = sugg.list.slice().sort((a, b) => b.score - a.score).slice(0, 4); // at most 4 안
+  el.innerHTML = `<div class="k">추천 안 ${sugg.running ? "· 계산 중…" : "· 고른 간격·빈 공간 적은 순"}</div>` + L.map((c, i) =>
+    `<button data-s="${sugg.list.indexOf(c)}" aria-pressed="${sugg.list.indexOf(c) === sugg.picked}"><span>${i + 1}. ${esc(c.label)}</span><span class="m">${c.r.totals.total}면 · 곤돌라 사이 ${c.r.opt.aisle} · 넓은 통로 ${c.r.oddAisles || 0} · 끝 어긋남 ${c.r.ragged || 0}</span></button>`).join("");
+  el.querySelectorAll("[data-s]").forEach((b) => b.onclick = () => {
+    const c = sugg.list[+b.dataset.s]; sugg.picked = +b.dataset.s;
+    paths = c.paths.map((p) => ({ pts: p.pts.map((q) => ({ ...q })), band: p.band }));
+    if (c.r && c.r.opt && c.paths.length) $("oAisle").value = c.r.opt.aisle; // the 곤돌라 사이 this 안 was laid out with
+    renderSugg();
+    // a 안 worked out under other settings (계산대 끔 등) is laid out again with the settings on screen now
+    if (c.key !== optKey(opts())) { run(); return; }
+    res = c.r; renderPathList(); render();
+    status(`${fileName} · ${c.label} (${c.r.totals.total}면)`);
+  });
+}
+
+function run(fromLoad) {
   if (!dxf) return;
   status("배치 계산 중…");
   setTimeout(() => {
@@ -277,6 +347,15 @@ function run() {
       const t0 = performance.now();
       res = GPlan.plan(dxf, opts());
       status(`${fileName} · 배치 완료 (${((performance.now() - t0) / 1000).toFixed(1)}초)`);
+      // with no 주동선 drawn, other layouts are tried in the background and listed (picked right after loading)
+      // the 추천 안 list is worked out again whenever the settings change (계산대, 통로 폭 …); with no 주동선
+      // drawn it also runs after loading (and then shows the best 안 right away)
+      // (추천 안 여러 개 만들기는 큰 매장에서 너무 오래 걸려 꺼 둠 — user 12-17)
+      if (SUGGEST_ON) {
+        if (!paths.length && !curPath) setTimeout(() => startSuggest(fromLoad === true), 0);
+        else if (sugg.key && sugg.key !== optKey(opts())) setTimeout(() => startSuggest(false), 0);
+        else { const cur = pathsKey(paths); sugg.picked = sugg.list.findIndex((c) => pathsKey(c.paths) === cur); renderSugg(); }
+      }
     } catch (err) {
       console.error(err); res = null;
       status(err && err.message ? err.message : "배치하지 못했어요.", true);
