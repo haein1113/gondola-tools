@@ -308,7 +308,7 @@ function classify() {
     for (let n = 0; n < sp.n; n++) {
       const i = faces.length;
       const auto = sp.cat || (sp.text && G.judge(sp.text, m).cat) || (sp.near && G.judge(sp.near, m).cat) || "";
-      faces.push({ i, special: sp, code: sp.name, height: 0, wall: false, label: sp.name, src: sp.group || "특화집기", auto, cat: overrides[i] ?? auto, mixed: false, check: false, floor: G.floorOf(sp.wb, floors) });
+      faces.push({ i, special: sp, code: sp.name, height: 0, wall: false, label: sp.name, src: sp.group || "특화집기", auto, cat: overrides[i] ?? auto, mixed: false, check: !!sp.guess, floor: G.floorOf(sp.wb, floors) });
     }
   });
 }
@@ -490,7 +490,7 @@ $("focusClear2").onclick = () => setFocus(null);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && focusCat !== null) setFocus(null); });
 
 const catSelect = (fc) => `<select data-i="${fc.i}" aria-label="카테고리">${(fc.cat ? [] : ['<option value="">미분류</option>']).concat(cats().map((c) => `<option${c === fc.cat ? " selected" : ""}>${esc(c)}</option>`)).join("")}</select>`;
-const why = (fc) => fc.special ? (fc.special.group || "특화집기") + (fc.special.cat ? "" : fc.auto ? " · 가까운 품목명" : " · 카테고리 없음") : fc.far ? "화장품 구역 밖" : fc.smoothed ? "주변 맞춤" : fc.mixed ? "여러 품목" : fc.src === "도면" ? (fc.auto ? "도면" : "매핑 없음") : fc.src;
+const why = (fc) => fc.special ? (fc.special.guess ? "블록 없음 · " + fc.special.guess : (fc.special.group || "특화집기") + (fc.special.cat ? "" : fc.auto ? " · 가까운 품목명" : " · 카테고리 없음")) : fc.far ? "화장품 구역 밖" : fc.smoothed ? "주변 맞춤" : fc.mixed ? "여러 품목" : fc.src === "도면" ? (fc.auto ? "도면" : "매핑 없음") : fc.src;
 
 function renderChk() {
   const faces = V();
