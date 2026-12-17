@@ -307,7 +307,7 @@ function classify() {
   (result.countedSpecials || []).forEach((sp, k) => {
     for (let n = 0; n < sp.n; n++) {
       const i = faces.length;
-      const auto = sp.cat || (sp.text && G.judge(sp.text, m).cat) || (sp.near && G.judge(sp.near, m).cat) || "";
+      const auto = sp.cat || (sp.text && G.judge(sp.text, m).cat) || (sp.nearList || (sp.near ? [sp.near] : [])).map((x) => G.judge(x, m).cat).find(Boolean) || sp.touchCat || "";
       faces.push({ i, special: sp, code: sp.name, height: 0, wall: false, label: sp.name, src: sp.group || "특화집기", auto, cat: overrides[i] ?? auto, mixed: false, check: !!sp.guess, floor: G.floorOf(sp.wb, floors) });
     }
   });

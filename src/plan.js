@@ -23,7 +23,7 @@
     mainsDir: "par",    // extra 주동선: par (parallel to the first) | cross (across it)
     mainPoints: null,   // [{x,y}] positions for the extra 주동선 (manual)
     maxUnits: 8,        // modules per center run (finished layouts: 7 at most; 7 scored less like them than 8)
-    geSize: 9,          // GE end width: 9 (GE-9, 900) | 7 (GE-7, 700)
+    geSize: "auto",     // GE end width: "auto" (500평 이상 GE-9, 미만 GE-7) | 9 (GE-9, 900) | 7 (GE-7, 700)
     colAlign: true,     // line the rows and the 주동선 up with the column grid
     ge: true,
     orient: "mix",      // mix (zones may differ) | auto (one direction) | h | v
@@ -305,8 +305,9 @@
   // best module combination for a center run with available length A (sum of modules + POST <= A)
   // the same lengths come up thousands of times while searching, so answers are remembered
   const fillMemo = new Map();
+  let ONLY9 = false; // 500평 이상: 와이드 900 곤돌라만 (set per layout in plan0)
   function fillCenter(A, maxUnits) {
-    const mk = Math.floor(A) + "|" + maxUnits;
+    const mk = Math.floor(A) + "|" + maxUnits + (ONLY9 ? "|9" : "");
     if (fillMemo.has(mk)) { const m = fillMemo.get(mk); return m ? m.slice() : null; }
     const r = fillCenter0(Math.floor(A), maxUnits);
     if (fillMemo.size > 200000) fillMemo.clear();
@@ -316,6 +317,7 @@
     let best = null;
     for (let n = 1; n <= maxUnits; n++) for (let a = 0; a <= n; a++) for (let b = 0; a + b <= n; b++) {
       const c = n - a - b, sum = 900 * a + 700 * b + 600 * c;
+      if (ONLY9 && a !== n) continue;
       if (sum + POST > A) continue;
       const key = [sum, -n];
       if (!best || key[0] > best.key[0] || (key[0] === best.key[0] && key[1] > best.key[1])) best = { key, mods: [].concat(Array(a).fill(900), Array(b).fill(700), Array(c).fill(600)) };
@@ -542,7 +544,7 @@
     // each aisle is a range: the low end packs the floor, the high end is how far it may open up
     opt.aisleMax = Math.max(opt.aisle, clampG(opt.aisleMax || opt.aisle)); opt.perimMax = Math.max(opt.perim, clampG(opt.perimMax || opt.perim)); opt.crossMax = Math.max(opt.cross, clampG(opt.crossMax || opt.cross));
     if (opt.main) opt.main = Math.min(1600, Math.max(1200, opt.main)); // 주동선 1200~1600
-    const GE_W = opt.geSize === 7 ? 725 : 925, GE_N = opt.geSize === 7 ? 7 : 9;
+    let GE_W = opt.geSize === 7 ? 725 : 925, GE_N = opt.geSize === 7 ? 7 : 9;
     let g = opt.grid;
     let segs = opt.segs || extract(dxf);
     let entryLabels = segs.entryLabels || [], evLabels = segs.evLabels || [];
@@ -594,6 +596,12 @@
     const SW = (() => { const d = edt(G, S), back = Math.round(300 / g), o = new Uint8Array(G.N); for (let i = 0; i < G.N; i++) o[i] = S[i] || (F[i] && d[i] <= back) ? 1 : 0; return o; })();
     const inSW = (x, y) => { const i = G.ix(x), j = G.iy(y); return i >= 0 && j >= 0 && i < G.W && j < G.H && SW[j * G.W + i] === 1; };
     const area = S.reduce((a, v) => a + v, 0) * g * g / 1e6;
+    // 500평(1,653㎡) 이상 매장은 와이드 900 곤돌라만 쓴다 (벽면·중앙·GE 모두 900)
+    const WIDE9 = opt.wideOnly === true || (opt.wideOnly !== false && area >= (opt.wideArea || 1653));
+    ONLY9 = WIDE9;
+    // GE 엔드: 500평 이상은 와이드 900(GE-9), 미만은 와이드 700(GE-7)만 (geSize 9 / 7 이면 그 크기로 고정)
+    const GE7 = !WIDE9 && opt.geSize !== 9;
+    if (WIDE9) { GE_W = 925; GE_N = 9; } else if (GE7) { GE_W = 725; GE_N = 7; }
 
     const inS = (x, y) => { const i = G.ix(x), j = G.iy(y); return i >= 0 && j >= 0 && i < G.W && j < G.H && S[j * G.W + i] === 1; };
     const dE_mm = (x, y) => { const i = G.ix(x), j = G.iy(y); if (i < 0 || j < 0 || i >= G.W || j >= G.H) return 0; return dE[j * G.W + i] * g; };
@@ -727,6 +735,8 @@
     if (opt.debug) console.log("stairs", JSON.stringify(stairs.map((r) => [r.x0, r.y0, r.x1, r.y1].map(Math.round))));
 
     const units = [], mukt = [], notes = [];
+    if (GE7 && opt.geSize !== 7) notes.push(`500평 미만이라 GE 엔드는 모두 와이드 700(GE-7)으로 넣었어요.`);
+    if (WIDE9) notes.push(`매장 면적이 ${Math.round(area).toLocaleString()}㎡(약 ${Math.round(area / 3.3058)}평)라 500평 이상 규칙대로 와이드 900 곤돌라만 썼어요.`);
     const rect = (cx, cy, ux, uy, w, d) => { const vx = -uy, vy = ux; return [
       { x: cx - ux * w / 2 - vx * d / 2, y: cy - uy * w / 2 - vy * d / 2 }, { x: cx + ux * w / 2 - vx * d / 2, y: cy + uy * w / 2 - vy * d / 2 },
       { x: cx + ux * w / 2 + vx * d / 2, y: cy + uy * w / 2 + vy * d / 2 }, { x: cx - ux * w / 2 + vx * d / 2, y: cy - uy * w / 2 + vy * d / 2 }]; };
@@ -874,11 +884,28 @@
       while (i < okAt.length) {
         if (!okAt[i]) { i++; continue; }
         let j = i; while (j < okAt.length && okAt[j]) j++;
-        const a = i * step, len = (j - i) * step;
+        let a = i * step, len = (j - i) * step;
         i = j;
+        // exact ends: the 50mm grid loses up to ~75mm beside a column, which can cost a whole 900 (스퀘어원: gap 8150
+        // read as 8075 → 8 독립 instead of 9). Measure the real gap to the column / wall in the gondola strip at each end.
+        {
+          let lo = -Infinity, hi = Infinity;
+          for (const o of segs) {
+            if (o === s || !(o.kind === "column" || o.kind === "wall" || o.kind === "window")) continue;
+            const t1 = (o.x1 - s.x1) * ux + (o.y1 - s.y1) * uy, t2 = (o.x2 - s.x1) * ux + (o.y2 - s.y1) * uy;
+            const d1 = (o.x1 - s.x1) * nx + (o.y1 - s.y1) * ny, d2 = (o.x2 - s.x1) * nx + (o.y2 - s.y1) * ny;
+            if (Math.max(d1, d2) < 10 || Math.min(d1, d2) > WALL_D) continue; // not in the strip the gondola stands in
+            const tmin = Math.min(t1, t2), tmax = Math.max(t1, t2);
+            if (tmax <= a + 1 && tmax >= a - 150) lo = Math.max(lo, tmax);
+            if (tmin >= a + len - 1 && tmin <= a + len + 150) hi = Math.min(hi, tmin);
+            if (tmin < a - 1 && tmax > a + 1 && tmax < a + len) lo = Infinity; // something runs across the start: leave it
+          }
+          if (isFinite(lo) && lo < a) { len += a - lo; a = lo; }
+          if (isFinite(hi) && hi > a + len) len = hi - a;
+        }
         if (len < 650 + 50) continue;
         // the run fills the stretch leaving 0~30 at each end (WALL_END); what can't be filled goes to the far end
-        const fit = fitWall(len, [900, 700, 600], false, 0);
+        const fit = fitWall(len, WIDE9 ? [900] : [900, 700, 600], false, 0);
         if (!fit) continue;
         const run = { units: [], len };
         const spare = len - fit.length, lead = Math.min(WALL_END, Math.max(0, spare / 2));
@@ -2474,7 +2501,7 @@
             // GE-9 / 7 / 6: the longest that fits and doesn't run past the neighbours' end (without neighbours:
             // no longer than the column)
             const lim = target != null ? Math.abs(target - ue) + 60 : (sgn > 0 ? cu1 - ue : ue - cu0) + 100;
-            for (const HW of [925, 725, 625]) {
+            for (const HW of WIDE9 ? [925] : GE7 ? [725] : [925, 725, 625]) {
               if (HW > lim) continue;
               const s0 = Math.min(ue, ue + sgn * HW), s1 = Math.max(ue, ue + sgn * HW);
               let ok = true;
@@ -2683,7 +2710,7 @@
       const bxg = units.filter((u) => (u.kind === "center" || u.kind === "ge") && u.pts).map((u) => { const xs = u.pts.map((p) => p.x), ys = u.pts.map((p) => p.y); const dx = u.kind === "ge" ? u.nx : u.ux, dy = u.kind === "ge" ? u.ny : u.uy; const ax = Math.abs(dx || 0), ay = Math.abs(dy || 0); const b4 = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; b4.vert = ay > 0.99 ? true : ax > 0.99 ? false : null; return b4; });
       for (const vert of [true, false]) {
         const ln = [];
-        for (const a of bxg) { if (a.vert !== vert) continue; const c = vert ? a[0] : a[1], s0 = vert ? a[1] : a[0], s1 = vert ? a[3] : a[2];
+        for (const a of bxg) { if (a.vert !== vert) continue; const c = vert ? (a[0] + a[2]) / 2 : (a[1] + a[3]) / 2, s0 = vert ? a[1] : a[0], s1 = vert ? a[3] : a[2];
           let L = ln.find((l) => Math.abs(l.c - c) < 60 && s0 <= l.e + 1500 && s1 >= l.s - 1500); if (!L) ln.push(L = { c, s: s0, e: s1 }); else { L.s = Math.min(L.s, s0); L.e = Math.max(L.e, s1); } }
         ln.sort((a2, b2) => a2.c - b2.c);
         const used = new Set();

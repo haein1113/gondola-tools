@@ -184,6 +184,9 @@
       if (e.type === "MTEXT" || e.type === "TEXT") {
         const t = cleanMText(e.text || "").replace(/\s/g, "");
         if (CODE_RE.test(t)) return t;
+        // the code on its own line beside a note (e.g. "G-9-26 / 600밑판" in 900D600면 at 수색역점)
+        const line = cleanMText(e.text || "").split(/\n/).map((x) => x.replace(/\s/g, "")).find((x) => CODE_RE.test(x));
+        if (line) return line;
       }
     }
     return null;
@@ -412,6 +415,12 @@
       if (sp.cat) continue;
       const b = sp.wb; let bd = 2500;
       for (const L of labels) { const d = Math.hypot(Math.max(0, b.x0 - L.x, L.x - b.x1), Math.max(0, b.y0 - L.y, L.y - b.y1)); if (d < bd) { bd = d; sp.near = L.t; } }
+      // all labels within 2.5m, nearest first: the page takes the first one its mapping knows (a note like "추가" is skipped)
+      const dB = (L) => Math.hypot(Math.max(0, b.x0 - L.x, L.x - b.x1), Math.max(0, b.y0 - L.y, L.y - b.y1));
+      sp.nearList = labels.filter((L) => dB(L) < 2500).sort((p, q) => dB(p) - dB(q)).slice(0, 8).map((L) => L.t);
+      // and the category of a special fixture it touches (e.g. a 2단벌크 against the 캠핑 평대)
+      const touch = countedSpecials.filter((o) => o !== sp && o.cat && o.wb.x0 <= b.x1 + 300 && b.x0 <= o.wb.x1 + 300 && o.wb.y0 <= b.y1 + 300 && b.y0 <= o.wb.y1 + 300);
+      if (touch.length) sp.touchCat = touch[0].cat;
     }
     // assign each label to the closest face side in front of it
     const DMAX = 1150, TOL = 60;
