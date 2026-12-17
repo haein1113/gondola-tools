@@ -471,7 +471,14 @@ window.GFC_STANDALONE=true;window.GFC_MAPDATE="2026-12-17";window.GFC_SEED=[{"k"
       fixtures.push({ code, ge: m[1] === "GE", height: +m[3] * 100, corners, wb, ins: ins.name });
     }
     {
-      const cs = (dxf.entities || []).filter((e) => e.type === "CIRCLE" && /곤도라/.test(e.layer || "") && e.radius > 170 && e.radius < 210);
+      const isRound = (e) => e.type === "CIRCLE" && /곤도라/.test(e.layer || "") && e.radius > 170 && e.radius < 210;
+      const cs = (dxf.entities || []).filter(isRound);
+      // the same round displays drawn inside a block (e.g. RGRE at 하나로마트 농소농협점): take them out in drawing coordinates
+      for (const ins of (dxf.entities || []).filter((e) => e.type === "INSERT")) {
+        const blk = blocks[ins.name]; if (!blk || CODE_RE.test(String(ins.name).replace(/\s/g, ""))) continue;
+        const base = blk.position || { x: 0, y: 0 };
+        for (const e of blk.entities || []) if (isRound(e)) cs.push({ type: "CIRCLE", layer: e.layer, radius: e.radius * Math.abs(ins.xScale || 1), center: xf(ins, base, e.center) });
+      }
       const used = new Set();
       cs.forEach((c, i) => {
         if (used.has(i)) return;
@@ -561,6 +568,25 @@ window.GFC_STANDALONE=true;window.GFC_MAPDATE="2026-12-17";window.GFC_SEED=[{"k"
       s.blocked = kept.some((o) => o !== f && inRect(p, o));
     }));
     const labels = collectLabels(dxf.entities || []).filter((L) => !kept.some((o) => inRect(L, o)));
+    // a 패션 특화집기 stand (920 x 1200) exploded into lines on a 특화 layer (하나로마트 농소농협점): counted like the block
+    {
+      const rs = [];
+      for (const e of dxf.entities || []) {
+        if ((e.type !== "LWPOLYLINE" && e.type !== "POLYLINE") || !e.vertices || e.vertices.length < 2 || !/특화/.test(e.layer || "")) continue;
+        const xs = e.vertices.map((v) => v.x), ys = e.vertices.map((v) => v.y);
+        rs.push({ x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) });
+      }
+      const touch = (a, b) => a.x0 <= b.x1 + 5 && b.x0 <= a.x1 + 5 && a.y0 <= b.y1 + 5 && b.y0 <= a.y1 + 5;
+      const grp = [];
+      for (const r of rs) { const hit = grp.filter((g) => touch(g, r)); const g = hit.reduce((m, o) => ({ x0: Math.min(m.x0, o.x0), y0: Math.min(m.y0, o.y0), x1: Math.max(m.x1, o.x1), y1: Math.max(m.y1, o.y1) }), { ...r }); for (const o of hit) grp.splice(grp.indexOf(o), 1); grp.push(g); }
+      const ovl = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+      for (const g of grp) {
+        const w = g.x1 - g.x0, h = g.y1 - g.y0;
+        if (Math.abs(Math.min(w, h) - 920) > 60 || Math.abs(Math.max(w, h) - 1200) > 60) continue;
+        if (countedSpecials.some((c) => ovl(c.wb, g)) || specials.some((c) => ovl(c.wb, g)) || fixtures.some((f) => ovl(f.wb, g))) continue;
+        countedSpecials.push({ block: "선으로 그린 패션 특화집기", ...SPECIAL_FASHION_STAND, group: "특화집기", wb: g, fromText: true });
+      }
+    }
     // a table drawn as loose lines (block broken, no name) in front of the 반려동물 corner: taken as a 반려 평대 (6면),
     // marked guess so the page puts it in 확인 필요. Only when nothing else explains the shape.
     {
