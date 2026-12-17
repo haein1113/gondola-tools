@@ -398,8 +398,15 @@
     }
     const inBox = (q, bx) => [q.x1, q.x2].every((x) => x >= bx.x0 && x <= bx.x1) && [q.y1, q.y2].every((y) => y >= bx.y0 && y <= bx.y1);
     let nSym = 0, nIso = 0;
+    // wall strokes by the cell of their first end, so each box looks only at strokes nearby (a big drawing has
+    // thousands of crosses x thousands of strokes)
+    const wHash = new Map();
+    out.forEach((q, k) => { if (!isW(q)) return; const key = `${Math.floor(q.x1 / cell)},${Math.floor(q.y1 / cell)}`; if (!wHash.has(key)) wHash.set(key, []); wHash.get(key).push(k); });
     for (const bx of boxes) {
-      const inside = []; out.forEach((q, k) => { if (k !== bx.i && k !== bx.j && isW(q) && inBox(q, bx)) inside.push(k); });
+      const inside = [];
+      for (let gx = Math.floor(bx.x0 / cell); gx <= Math.floor(bx.x1 / cell); gx++) for (let gy = Math.floor(bx.y0 / cell); gy <= Math.floor(bx.y1 / cell); gy++)
+        for (const k of wHash.get(`${gx},${gy}`) || []) if (k !== bx.i && k !== bx.j && inBox(out[k], bx)) inside.push(k);
+      inside.sort((a, b) => a - b);
       if (inside.length < 2) continue; // a cross with no outline around it is not a column
       nSym++;
       for (const k of inside.concat([bx.i, bx.j])) out[k] = Object.assign({}, out[k], { kind: "column" });
@@ -472,7 +479,8 @@
     // a big floor (one layout over 2s) isn't tried again: it would take several times as long
     // only floors up to 1500㎡ (a bigger one would take several times as long; decided by size, not by speed)
     let area = 0; if (r0.S) { for (let i = 0; i < r0.S.length; i++) if (r0.S[i]) area++; area *= (r0.grid.g * r0.grid.g) / 1e6; }
-    if (o.autoAisle === false || area > (o.autoAisleArea || 1500) || !(r0.oddAisles > 0 || r0.ragged > 2)) return r0;
+    // ...and only when one layout is quick: a slow floor (one layout over 4s) would keep the user waiting several times as long
+    if (o.autoAisle === false || area > (o.autoAisleArea || 1500) || dt > (o.retryMs || 4000) || !(r0.oddAisles > 0 || r0.ragged > 2)) return r0;
     const a0 = r0.opt.aisle, sc = (r) => r.totals.total - 4 * (r.emptyArea || 0) - 6 * (r.oddAisles || 0) - 3 * (r.ragged || 0);
     let best = r0;
     for (const a of [a0 - 50, a0 - 100]) {
@@ -486,10 +494,11 @@
   }
   function planT(dxf, opt) {
     const o = opt || {};
-    const base = planB(dxf, o);
+    const tB = Date.now(), base = planB(dxf, o), dtB = Date.now() - tB;
     let areaB = 0; if (base.S) { for (let i = 0; i < base.S.length; i++) if (base.S[i]) areaB++; areaB *= (base.grid.g * base.grid.g) / 1e6; }
     // big floors (over 1500㎡) are not tried again: each try is a whole layout (스퀘어원 took 35s)
-    if (!o.paths || !o.paths.length || o.pathTune === false || areaB > (o.pathTuneArea || 1500) || !(base.emptyArea > (o.emptyMax || 8))) return base;
+    // 주동선 끝 길이 조정은 끔(12-17, 그린 주동선은 그린 대로): opt.pathTune === true 일 때만
+    if (!o.paths || !o.paths.length || o.pathTune !== true || areaB > (o.pathTuneArea || 1500) || dtB > (o.retryMs || 3000) || !(base.emptyArea > (o.emptyMax || 8))) return base;
     const score = (r) => r.totals.total - 4 * r.emptyArea;
     let best = base, bestDesc = null;
     o.paths.forEach((p, k) => {
@@ -706,7 +715,8 @@
     // an entrance at an elevator (upper floors) keeps only up to 1600 clear in front, like a stair
     const evEntrance = evLabels.some((p) => Math.hypot(p.x - entrance.x, p.y - entrance.y) < 5000);
     const FRONT = opt.frontClearMax || 1600;
-    markCircle(entrance.x, entrance.y, evEntrance ? Math.max(0, FRONT - opt.perim) : opt.entranceClear, 2);
+    // 입구 넣기 off: no clearance in front of the entrance (it is still used to find the sales floor)
+    if (opt.useEntrance !== false) markCircle(entrance.x, entrance.y, evEntrance ? Math.max(0, FRONT - opt.perim) : opt.entranceClear, 2);
     // other doors: keep only the door's own swing area clear (its leaf and arc), so the wall beside it stays usable
     const markRect = (x0, y0, x1, y1, val) => { for (let j = Math.max(0, G.iy(y0)); j <= Math.min(G.H - 1, G.iy(y1)); j++) for (let i = Math.max(0, G.ix(x0)); i <= Math.min(G.W - 1, G.ix(x1)); i++) { const k = j * G.W + i; if (!occ[k]) occ[k] = val; } };
     doors.forEach((d) => { if (entrance.door === d) return; markRect(d.x0 - 100, d.y0 - 100, d.x1 + 100, d.y1 + 100, 2); });
@@ -723,7 +733,8 @@
 
     // ---------- checkout ----------
     let checkout = null;
-    if (opt.checkout) {
+    if (opt.checkout && opt.useEntrance === false) notes.push("입구 넣기를 꺼서 계산대는 넣지 않았어요(계산대는 입구 옆에 놓여요).");
+    if (opt.checkout && opt.useEntrance !== false) {
       // self checkouts: 300평대 4, 500평대 6, 800평대 8 (auto), in pairs; staffed counters (pos700) 800 after them
       const py = area / 3.3058;
       let K = opt.kiosks === "auto" || opt.kiosks == null ? (py < 400 ? 4 : py < 650 ? 6 : 8) : Math.max(0, opt.kiosks | 0);
@@ -967,20 +978,27 @@
         };
         // columns at the run pitch from the head run outward; where a column or wall bump is in the way,
         // slide the next column along until it fits
-        hd.colN = {};
-        const n0 = hd.xr && (c - CEN_D / 2 < hd.xr[0] || c + CEN_D / 2 > hd.xr[1]) ? null : fitN(c);
-        hd.cols = n0 ? [c] : [];
-        if (n0) hd.colN[c] = n0;
         const pitchC = CEN_D + opt.aisle;
-        for (const sgn of [1, -1]) {
-          let last = c, x = c + sgn * pitchC, misses = 0;
-          while (misses < 200) {
-            if (hd.xr && (x - CEN_D / 2 < hd.xr[0] || x + CEN_D / 2 > hd.xr[1])) break; // a drawn band spans its cross aisle only
-            const n = fitN(x);
-            if (n) { hd.cols.push(x); hd.colN[x] = n; last = x; x += sgn * pitchC; misses = 0; }
-            else { x += sgn * 100; misses++; }
+        // the columns are laid from the 주동선's line; if starting half a pitch (or a quarter) off it fits one
+        // more column between the walls, that start is used (평택팽성점: 6 → 7 band rows)
+        const layFrom = (c0) => {
+          const colN = {}, cols = [];
+          const n0 = hd.xr && (c0 - CEN_D / 2 < hd.xr[0] || c0 + CEN_D / 2 > hd.xr[1]) ? null : fitN(c0);
+          if (n0) { cols.push(c0); colN[c0] = n0; }
+          for (const sgn of [1, -1]) {
+            let x = c0 + sgn * pitchC, misses = 0;
+            while (misses < 200) {
+              if (hd.xr && (x - CEN_D / 2 < hd.xr[0] || x + CEN_D / 2 > hd.xr[1])) break; // a drawn band spans its cross aisle only
+              const n = fitN(x);
+              if (n) { cols.push(x); colN[x] = n; x += sgn * pitchC; misses = 0; }
+              else { x += sgn * 100; misses++; }
+            }
           }
-        }
+          return { cols, colN, m: cols.reduce((a2, x) => a2 + colN[x].length, 0) };
+        };
+        let bestL = layFrom(c);
+        if (opt.headShift !== false) for (const off of [pitchC / 2, pitchC / 4, -pitchC / 4]) { const L2 = layFrom(c + off); if (L2.cols.length > bestL.cols.length) bestL = L2; }
+        hd.cols = bestL.cols; hd.colN = bestL.colN;
     };
     // 주동선: straight aisle from the entrance into the store, kept free of center gondolas
     let spine = null;
@@ -1072,7 +1090,7 @@
         }
         if (opt.debug) console.log("drawn 주동선", P2.length, "pieces", head ? "band at " + Math.round(head.start) : "no band");
       }
-    } else if (opt.main > 0) {
+    } else if (opt.main > 0 && opt.useEntrance !== false) { // the automatic 주동선 starts at the entrance
       let alongX = opt.mainAxis === "x" ? true : opt.mainAxis === "y" ? false : Math.abs(entrance.nx) >= Math.abs(entrance.ny);
       const h = opt.main / 2;
       let c;
@@ -1933,7 +1951,11 @@
           return out.length ? out : null;
         };
         // nothing to fix unless a column stands in or beside the stack, an aisle is odd, or a row fits at its edge
-        const PT = CEN_D + opt.aisle, room = !!(rowAt(Math.round((vmax + PT) / 5) * 5) || rowAt(Math.round((vmin - PT) / 5) * 5));
+        const PT = CEN_D + opt.aisle;
+        // room for one more row: the lowest and highest places a row still fits (sliding the whole stack counts)
+        const reach = (dir) => { let last = dir < 0 ? vmin : vmax; for (let k = 1; k <= Math.ceil((PT + opt.aisleMax) / 50); k++) { const v = Math.round(((dir < 0 ? vmin : vmax) + dir * k * 50) / 5) * 5; if (rowAt(v)) last = v; else if (k * 50 > 300) { /* keep looking a little past a blocked spot */ } } return last; };
+        const lowV = reach(-1), highV = reach(1);
+        const room = highV - lowV >= grp.length * PT - 1;
         if (!cs.length && !odd && !room) continue;
         // candidates: n rows at pitch p from base b, scored first by how many columns fall inside rows
         const cands = [];
@@ -2352,7 +2374,7 @@
           for (let u = span0 + 25; u < span1 && ok; u += 50) for (let w = r2.v + 25; w < r2.v + CEN_D && ok; w += 50) {
             const x = r2.hz ? u : w, y = r2.hz ? w : u, i = G.ix(x), j = G.iy(y);
             if (i < 0 || j < 0 || i >= G.W || j >= G.H) { ok = false; break; }
-            const k = j * G.W + i; if (!S[k] || O[k] || occ[k]) ok = false;
+            const k = j * G.W + i; if (!S[k] || O[k] || occ[k] || Kill[k]) ok = false; // not into a 주동선 / reserved strip
             if (cols.some((c2) => x > c2.x0 && x < c2.x1 && y > c2.y0 && y < c2.y1)) ok = false;
           }
           if (!ok) continue;
