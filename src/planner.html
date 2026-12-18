@@ -149,13 +149,12 @@ ul.rules{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
         <label class="f">곤돌라 사이 (최소~최대)<span class="rng"><input type="number" id="oAisle" value="950" min="900" max="1600" step="50"><i>~</i><input type="number" id="oAisleMax" value="1200" min="1000" max="1600" step="50"></span></label>
         <label class="f">벽면~아일랜드 (최소~최대)<span class="rng"><input type="number" id="oPerim" value="1100" min="1000" max="1600" step="50"><i>~</i><input type="number" id="oPerimMax" value="1300" min="1000" max="1600" step="50"></span></label>
         <label class="f">줄 끊는 통로 (최소~최대)<span class="rng"><input type="number" id="oCross" value="1200" min="1000" max="1600" step="50"><i>~</i><input type="number" id="oCrossMax" value="1500" min="1000" max="1600" step="50"></span></label>
-        <label class="f">한 줄 최대 칸수<input type="number" id="oMax" value="8" min="2" max="15" step="1"></label>
+        <label class="f">한 줄 최대 칸수 (엔드 포함)<input type="number" id="oMax" value="8" min="2" max="15" step="1"></label>
         <label class="f">중앙 방향<select id="oOrient"><option value="mix" selected>구역별로 섞기 (면수 많은 쪽)</option><option value="auto">한 방향 (면수 많은 쪽)</option><option value="h">가로만</option><option value="v">세로만</option></select></label>
         <label class="f">셀프계산대 대수<select id="oKiosk"><option value="auto" selected>매장 크기 기준 (300평대 4·500평대 6·800평대 8)</option><option value="0">0대</option><option value="2">2대</option><option value="4">4대</option><option value="6">6대</option><option value="8">8대</option><option value="10">10대</option><option value="12">12대</option></select></label>
         <label class="f">유인 계산대 대수<input type="number" id="oPos" value="1" min="0" max="4" step="1"></label>
         <label class="f">GE 엔드 폭<select id="oGESize" title="자동: 500평 이상은 900, 미만은 700"><option value="auto" selected>자동 (500평 미만 700 / 이상 900)</option><option value="9">900 (GE-9)</option><option value="7">700 (GE-7)</option></select></label>
         <label class="chk"><input type="checkbox" id="oGE" checked>중앙 끝에 GE 엔드</label>
-        <label class="chk"><input type="checkbox" id="oWallAuto" checked>벽 쪽 간격 자동 줄이기 (한 줄 더 들어가면 1000까지)</label>
         <label class="chk"><input type="checkbox" id="oCol" checked>기둥 줄에 맞추기</label>
         <label class="chk" title="매장 안 기둥과 곤돌라는 딱 붙이거나 900 이상 띄워요. 기둥에 붙은 곤돌라 줄은 기둥까지 포함해 한 줄 최대 길이를 넘지 않아요."><input type="checkbox" id="oColRule" checked>기둥 간격 지키기 (붙이거나 900↑)</label>
         <label class="chk" title="평행한 두 비스듬한 벽 사이에는 중앙 곤돌라도 벽을 따라 비스듬하게 세워요. 끄면 반듯한 줄 중 면수가 많은 쪽을 써요."><input type="checkbox" id="oSlant" checked>비스듬한 벽 사이는 벽 따라 세우기</label>
@@ -216,7 +215,7 @@ async function load(file) {
   if (!/\.dxf$/i.test(file.name)) { status("DXF 파일만 읽을 수 있어요. 캐드에서 DXF로 저장해서 올려주세요.", true); return; }
   status("도면 읽는 중…");
   fileName = file.name.replace(/\.dxf$/i, "");
-  if (!$("store").value) $("store").value = fileName;
+  $("store").value = fileName; // a new file brings its own 매장명 (12-18)
   try {
     const buf = await file.arrayBuffer();
     origBytes = new Uint8Array(buf);
@@ -244,7 +243,7 @@ function opts() {
     aisle: num("oAisle", 1050), perim: num("oPerim", 1100), cross: num("oCross", 1200),
     aisleMax: num("oAisleMax", 1200), perimMax: num("oPerimMax", 1300), crossMax: num("oCrossMax", 1500),
     maxUnits: Math.max(2, Math.min(15, Math.round(num("oMax", 6)))), orient: $("oOrient").value,
-    kiosks: $("oKiosk").value === "auto" ? "auto" : +$("oKiosk").value, ge: $("oGE").checked, geSize: $("oGESize").value === "auto" ? "auto" : +$("oGESize").value, colAlign: $("oCol").checked, colRules: $("oColRule").checked, slantPrefer: $("oSlant").checked, checkout: $("oCo").checked, wallAuto: $("oWallAuto").checked,
+    kiosks: $("oKiosk").value === "auto" ? "auto" : +$("oKiosk").value, ge: $("oGE").checked, geSize: $("oGESize").value === "auto" ? "auto" : +$("oGESize").value, colAlign: $("oCol").checked, colRules: $("oColRule").checked, slantPrefer: $("oSlant").checked, checkout: $("oCo").checked,
     entrance: entranceOverride, floorPoint: floorOverride, mainPoint: mainOverride, mains: $("oMains").value === "auto" ? "auto" : +$("oMains").value, mainsDir: $("oMainsDir").value, mainPoints: extraMains.length ? extraMains : null, paths: paths.length ? paths.map((p) => ({ pts: p.pts, band: p.band })) : null,
     main: Math.min(1600, Math.max(1200, num("oMain", 1500))), maxGap: maxGap(), entranceClear: Math.max(0, Math.min(5000, num("oEntClear", 2500))), attach: $("oAttach").checked, mainH: +$("oMainH").value, mainAxis: $("oMainAxis").value,
     pos: Math.max(0, Math.min(4, Math.round(+$("oPos").value || 0))),
@@ -277,7 +276,7 @@ $("oMainAxis").addEventListener("change", () => { mainOverride = null; extraMain
 let runTimer = 0;
 function schedule() { clearTimeout(runTimer); runTimer = setTimeout(run, 250); }
 $("oEnt").addEventListener("change", () => { $("mEnt").disabled = !$("oEnt").checked; });
-["oEnt", "oWallH", "oCenH", "oHighH", "oAisle", "oPerim", "oCross", "oAisleMax", "oPerimMax", "oCrossMax", "oMax", "oOrient", "oKiosk", "oPos", "oGE", "oCo", "oMain", "oMainH", "oMainAxis", "oMains", "oMainsDir", "oAttach", "oMaxGap", "oEntClear", "oGESize", "oCol", "oColRule", "oSlant", "oWallAuto"].forEach((id) => $(id).addEventListener("change", schedule));
+["oEnt", "oWallH", "oCenH", "oHighH", "oAisle", "oPerim", "oCross", "oAisleMax", "oPerimMax", "oCrossMax", "oMax", "oOrient", "oKiosk", "oPos", "oGE", "oCo", "oMain", "oMainH", "oMainAxis", "oMains", "oMainsDir", "oAttach", "oMaxGap", "oEntClear", "oGESize", "oCol", "oColRule", "oSlant"].forEach((id) => $(id).addEventListener("change", schedule));
 
 // ---------- 추천 안: other 주동선 layouts tried in the background (about 9s at most), ranked ----------
 const SUGGEST_ON = false;
