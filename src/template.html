@@ -202,7 +202,7 @@ const V = () => faces.filter((f) => !removed.has(f.i) && (curFloor === null || f
 const floorName = (id) => (floors.find((f) => f.id === id) || {}).name || "";
 
 const mapList = () => {
-  const own = new Map(shared.map((m) => [m.k.replace(/\s/g, ""), m.c]));
+  const own = new Map(shared.map((m) => [m.k.replace(/\s/g, ""), m.c === "건전지" ? "디지털" : m.c])); // 12-21: 건전지 카테고리 없음 → 디지털
   const base = G.DEFAULT_MAP.filter(([k]) => !own.has(k.replace(/\s/g, "")));
   return base.concat([...own.entries()]);
 };
@@ -211,6 +211,7 @@ const catsFixed = () => {
   const s = new Set(G.DEFAULT_CATS);
   shared.forEach((m) => s.add(m.c));
   faces.forEach((f) => f.cat && s.add(f.cat));
+  s.delete("건전지"); // 12-21: 건전지는 디지털로만
   const list = [...s].filter((c) => c !== "시즌");
   return s.has("시즌") ? list.concat("시즌") : list;
 };
