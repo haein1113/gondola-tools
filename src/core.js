@@ -1,7 +1,7 @@
 // Gondola face counter core: DXF (parsed by dxf-parser) -> faces with labels and categories
 (function (root) {
   const CODE_RE = /^(GE?)-(\d+)-(\d+)$/;
-  const NOISE_RE = /\d+\s*\*\s*\d+|벌크|평대|냉장고|계산대|포장대|포스대|창고|>|사다리|경량랙|캐비넷|책상|사무용|^[\d,.\s+-]+$/;
+  const NOISE_RE = /\d+\s*\*\s*\d+|\d\s*단\s*벌크|벌크\s*스테이지|평대|냉장고|계산대|포장대|포스대|창고|>|사다리|경량랙|캐비넷|책상|사무용|^[\d,.\s+-]+$/;
 
   const DEFAULT_CATS = ["수납","세탁","청소","국민득템","욕실","도자기/유리","홈카페","밀폐","주방 조리/테이블","주방 위생/일회","홈데코","반려동물","뜨개/수예/신발관리","공구/차량","원예/조화","홈트/스포츠","캠핑","여행","식품","문구","화장품/미용","패션","내추럴","일본상품","인테리어","택배/폴꾸/포장/파티","건강코너","완구/인형/디즈니/캐릭터","디지털","ACC","계산대 연계집기","시즌"];
 
@@ -381,7 +381,7 @@
         return { fi, side, A, ux, uy, nx, ny, w };
       };
       const sides = [mk(c0, c1, c3, "a"), mk(c3, c2, c0, "b")];
-      const single = f.ge || f.height >= 2100;
+      const single = f.ge || f.height >= 1800; // 12-21: 벽면 기준 2100 → 1800
       f.single = single;
       f.sides = sides;
     });
@@ -507,7 +507,7 @@
       const runs = new Map(); kept.forEach((f, i) => { if (f.ge) return; const r = fd(i); if (!runs.has(r)) runs.set(r, []); runs.get(r).push(i); });
       const mX = kept.reduce((t, f) => t + cen(f).x, 0) / Math.max(1, kept.length), mY = kept.reduce((t, f) => t + cen(f).y, 0) / Math.max(1, kept.length);
       for (const ids of runs.values()) {
-        if (ids.length < 2 || !ids.some((i) => kept[i].height >= 2100)) continue;
+        if (ids.length < 2 || !ids.some((i) => kept[i].height >= 1800)) continue;
         const votes = new Map(), key = (sd) => `${Math.round(sd.nx)},${Math.round(sd.ny)}`;
         for (const i of ids) for (const sd of kept[i].sides) { const n = (hits.get(i + sd.side) || []).length; if (n) votes.set(key(sd), (votes.get(key(sd)) || 0) + n); }
         let k = null, kn = 0; for (const [kk, n] of votes) if (n > kn) { k = kk; kn = n; }
@@ -589,7 +589,7 @@
       const s = sideOf(fc); fc.cx = s.A.x + s.ux * s.w / 2 + s.nx * 300; fc.cy = s.A.y + s.uy * s.w / 2 + s.ny * 300;
       fc.code = fc.f.code; fc.height = fc.f.height;
     });
-    // 벽면 = 벽에 세운 단면 곤돌라 (12-21): 한쪽 면만 쓰는 곤돌라(GE 엔드 제외). 높이 2100 이상이거나,
+    // 벽면 = 벽에 세운 단면 곤돌라 (12-21): 한쪽 면만 쓰는 곤돌라(GE 엔드 제외). 높이 1800 이상이거나,
     // 높은 곤돌라와 한 줄로 이어져 벽에 붙은 낮은 곤돌라(계단하부 등)도 포함. 양면 곤돌라·GE 엔드는 중앙.
     // (뒤에 다른 집기가 붙었는지로 빼는 방법은 시험 도면 3곳 모두 벽 모서리를 잘못 빼서 쓰지 않음)
     {
