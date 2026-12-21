@@ -17,7 +17,7 @@
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip}
 .band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
-.wrap{max-width:1240px;margin:0 auto}
+.wrap{max-width:1400px;margin:0 auto}
 h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 6px;font-weight:700;text-wrap:balance}
 h2{font-size:20px;margin:0 0 12px;font-weight:700}
 p{margin:0}
@@ -34,7 +34,8 @@ button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
 button:disabled{opacity:.45;cursor:default}
 .status{font-size:14px;color:var(--mute);min-height:1.5em}
 .status.err{color:var(--acc)}
-.sheet{background:var(--paper);border:1px solid var(--line);border-radius:10px;display:grid;grid-template-columns:minmax(0,1fr) 300px;overflow:hidden}
+.sheet{background:var(--paper);border:1px solid var(--line);border-radius:10px;display:grid;grid-template-columns:minmax(0,1fr) 300px 260px;overflow:hidden}
+.inspcol{border-left:1px solid var(--line);padding:14px 16px;align-self:stretch}
 .plan{position:relative;overflow:hidden;min-height:440px;min-width:0;background-color:var(--paper);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px;border-right:1px solid var(--line)}
 .plan svg{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
 .plan svg.drag{cursor:grabbing}
@@ -82,7 +83,7 @@ summary{cursor:pointer;font-weight:700;font-size:18px;min-height:44px;display:fl
 tr.pick{cursor:pointer}tr.pick:hover td{background:var(--hover,rgba(0,0,0,.04))}tr.pick.on td{background:rgba(255,140,0,.12)}
 .hidden{display:none!important}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mute);padding:10px 16px;border-top:1px solid var(--line)}
-@media(max-width:900px){.top,.grid2{grid-template-columns:minmax(0,1fr)}.sheet{grid-template-columns:minmax(0,1fr)}.plan{border-right:0;border-bottom:1px solid var(--line);min-height:360px}}
+@media(max-width:900px){.top,.grid2{grid-template-columns:minmax(0,1fr)}.sheet{grid-template-columns:minmax(0,1fr)}.inspcol{border-left:0;border-top:1px solid var(--line)}.plan{border-right:0;border-bottom:1px solid var(--line);min-height:360px}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--mute)}.stack td:empty{display:none}.big{font-size:36px}}
 @media(prefers-reduced-motion:no-preference){.face{transition:opacity .2s}}
 </style>
@@ -117,8 +118,8 @@ tr.pick{cursor:pointer}tr.pick:hover td{background:var(--hover,rgba(0,0,0,.04))}
       <div class="pair3"><div><div class="k">벽면</div><div class="mid" id="tWall">–</div></div><div><div class="k">중앙</div><div class="mid" id="tCenter">–</div></div><div><div class="k">중앙형 평대</div><div class="mid" id="tFlatC">–</div></div><div><div class="k">엔드형 평대</div><div class="mid" id="tFlatE">–</div></div><div><div class="k">기타집기</div><div class="mid" id="tOther">–</div></div></div>
       <div><div class="k">확인 필요</div><div class="mid" id="tCheck">–</div><div class="muted" id="tCheckNote">자동 판정한 면 중 한 번 봐야 할 면</div></div>
       <div><button class="pri" id="dl" disabled style="width:100%">엑셀 내려받기</button><div class="muted" id="dlNote" style="margin-top:6px"></div></div>
-      <div class="insp" id="insp"><span class="muted">도면에서 면을 누르면 정보가 여기 나와요.</span></div>
     </div>
+    <div class="inspcol"><div class="insp" id="insp"><span class="muted">도면에서 면을 누르면 정보가 여기 나와요.</span></div></div>
   </section>
   <div class="legend"><span><span class="chip" style="background:var(--fx)"></span>곤돌라</span><span><span class="chip" style="background:transparent;border:2px solid var(--acc)"></span>확인 필요</span><span><span class="chip" style="background:var(--mute);opacity:.6;border-radius:4px"></span>평대·기타집기(색=카테고리)</span></div>
 
@@ -165,7 +166,7 @@ tr.pick{cursor:pointer}tr.pick:hover td{background:var(--hover,rgba(0,0,0,.04))}
   <details><summary>세는 기준</summary>
     <div class="card" style="margin-top:8px"><ul style="margin:0;padding-left:20px">
       <li>양면 곤돌라 1칸 = 2면, 벽면 집기·GE(편면) 집기 1칸 = 1면.</li>
-      <li>벽면 = 벽에 세운 단면 곤돌라(한쪽 면만 쓰는 곤돌라). 높이 1800 이상(코드 끝 18 이상)이거나, 높은 곤돌라와 한 줄로 이어져 벽에 붙은 낮은 곤돌라도 벽면. GE로 시작하는 집기와 양면 곤돌라는 중앙.</li>
+      <li>벽면 = 벽에 세운 단면 곤돌라(한쪽 면만 쓰는 곤돌라). 높이 1800 이상(코드 끝 18 이상)이거나, 높은 곤돌라와 한 줄로 이어져 벽에 붙은 낮은 곤돌라도 벽면. GE로 시작하는 집기와 양면 곤돌라는 중앙. 잘못 잡혔으면 도면에서 면을 눌러 벽면/중앙을 직접 바꿀 수 있어요(이 곤돌라만 또는 같은 줄 모두).</li>
       <li>특화 평대는 26년 특화 집기 평면 정리 블록(10.31 면수환산) 기준으로 중앙형 평대·엔드형 평대 열에 나눠 세요: 중앙형 평대(식품·도자기·유리·화장품·반려·내추럴·홈카페·원예·캠핑·문구 평대, 패션게이트 좌·우, 중앙형 평대) 6면, 앤드형 평대(식품·인형·디즈니·문구·원예·파티·여행·반려·유리·내추럴 엔드, 건강기능식품 엔드, 계단식 평대) 3면, 화장품 TOP 6면(중앙형). 패션행거 2면, 패션 엔드형 게이트·ACC 엔드·일본상품 엔드 1면은 엔드형 평대 열에 넣어요.</li>
       <li>기타집기는 기타집기 열에 따로 세요: 2단벌크 2면, 문구 회전매대·키링 집기·더미매대·4단행사집기·훌라후프집기·계산대 연계집기 1면. 블록이 없으면 집기 레이어의 글씨(예: '2단벌크 900*700')로 찾아요. 슬라이딩 집기·냉동고는 놓인 중앙 곤돌라 면수에 포함돼서 따로 세지 않아요.</li>
       <li>카테고리가 정해지지 않은 집기(중앙형 평대, 계단식 평대, 홈카페 평대, 2단벌크 등)는 집기 글씨나 가장 가까운 품목명으로 분류하고, 없으면 미분류로 둬요. 면을 눌러 바꿀 수 있어요.</li>
@@ -194,6 +195,7 @@ let result = null;      // analyze output
 let faces = [];         // enriched faces
 let overrides = {};     // face index -> category
 let labelEdits = {};    // face index -> 품목명 typed by the user (12-18)
+let wallOv = {}, autoRm = new Map(); // 벽면/중앙 직접 설정 (12-21): face index -> true(벽면)/false(중앙); 벽면으로 바꿀 때 뺀 뒤쪽 면 -> 그 면
 let removed = new Set(); // face indices the user took out of the count (잘못 들어간 면, 12-18)
 let focusCat = null, selFace = null, zoomTo = null; // zoomTo: face index to center the plan on (확인 필요 row click)
 let floors = [], curFloor = null, planView = null; // planView = current zoom/pan viewBox // floor plans found in one DXF; null = all floors
@@ -258,7 +260,7 @@ async function load(file) {
     const dxf = new DxfParser().parseSync(txt);
     result = G.analyze(dxf);
     floors = G.detectFloors(result, dxf); curFloor = null; planView = null;
-    overrides = {}; labelEdits = {}; removed = new Set(); focusCat = null; selFace = null; $("focusBar").classList.add("hidden"); $("focusClear2").classList.add("hidden");
+    overrides = {}; labelEdits = {}; removed = new Set(); wallOv = {}; autoRm = new Map(); focusCat = null; selFace = null; $("focusBar").classList.add("hidden"); $("focusClear2").classList.add("hidden");
     if (!result.faces.length) { status("곤돌라 블록을 찾지 못했어요. 집기가 G-9-17 같은 코드 이름의 블록으로 들어 있는지 확인해주세요.", true); return; }
     classify();
     renderAll();
@@ -281,7 +283,7 @@ function classify() {
     const saved = exact(label);
     const mixed = j.mixed && !saved; // a label saved as a whole is confirmed
     const check = !(f.forceCat && !edited) && !j.fixed && (!auto || (src !== "도면" && src !== "직접 입력") || mixed); // 여행·화분/조화·국민득템 등 고정 단어는 확인 불필요
-    return { i, f, code: f.code, height: f.height, wall: !!f.wall, label, src, edited, auto, cat, mixed, check, floor: G.floorOf(f.f.wb, floors) };
+    return { i, f, code: f.code, height: f.height, wall: wallOv[i] ?? !!f.wall, label, src, edited, auto, cat, mixed, check, floor: G.floorOf(f.f.wb, floors) };
   });
   // 1-2 faces of another category boxed in by the same category on both sides follow their neighbours
   const fix = G.smooth(result.chains || [], (i) => faces[i].auto, (i) => faces[i].f.forceCat || !!exact(faces[i].label) || overrides[i] !== undefined);
@@ -563,6 +565,8 @@ function renderChk() {
 }
 // 잘못 들어간 면 삭제 / 되돌리기 (특화·기타집기는 집기 단위)
 $("insp").addEventListener("click", (e) => {
+  const wb = e.target.closest("button[data-wall]");
+  if (wb) { const fc = faces.find((f) => f.i === selFace); if (!fc || fc.special) return; setWall(wb.dataset.wall === "line" ? lineOf(fc) : [fc.i], !fc.wall); renderAll(); return; }
   const b = e.target.closest("#rm, #unrm"); if (!b) return;
   const fc = faces.find((f) => f.i === selFace); if (!fc) return;
   const group = fc.special ? faces.filter((f) => f.special === fc.special) : [fc];
@@ -592,11 +596,31 @@ function renderDet() {
   const list = faces.slice().sort((a, b) => (order.indexOf(a.cat) + 1 || 999) - (order.indexOf(b.cat) + 1 || 999));
   $("det").tBodies[0].innerHTML = list.map((fc) => `<tr><td>${catSelect(fc)}</td><td>${esc(fc.code)}</td><td class="n">${fc.special ? "-" : fc.height.toLocaleString()}</td><td>${kind(fc)}</td><td>${esc(fc.label || "-")}</td><td>${esc(why(fc))}</td></tr>`).join("");
 }
+// 벽면/중앙 직접 바꾸기 (12-21): 이 곤돌라만, 또는 같은 줄 전체
+const lineOf = (fc) => { const c = (result.chains || []).find((ch) => ch.ids.includes(fc.i)); return c ? c.ids.filter((i) => faces[i] && !faces[i].special && !removed.has(i)) : [fc.i]; };
+const backsOf = (i) => faces.filter((o) => !o.special && o.i !== i && o.f.f === faces[i].f.f);
+function wallBtns(fc) {
+  const to = fc.wall ? "중앙" : "벽면", n = lineOf(fc).length;
+  const hasBack = !fc.wall && backsOf(fc.i).some((o) => !removed.has(o.i));
+  return `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line)"><div>${fc.wall ? "벽면" : "중앙"}${wallOv[fc.i] !== undefined ? " (직접 설정)" : ""} → ${to}으로 바꾸기</div>` +
+    `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px"><button data-wall="one">이 곤돌라만</button>${n > 1 ? `<button data-wall="line">같은 줄 ${n}면 모두</button>` : ""}</div>` +
+    (hasBack ? `<div class="muted" style="margin-top:4px">벽면으로 바꾸면 벽 쪽(뒤쪽) 면은 면수에서 빠져요. 다시 중앙으로 바꾸면 돌아와요.</div>` : "") + `</div>`;
+}
+function setWall(ids, on) {
+  for (const i of ids) {
+    wallOv[i] = on; faces[i].wall = on;
+    for (const b of backsOf(i)) {
+      if (ids.includes(b.i)) continue;
+      if (on && !removed.has(b.i)) { removed.add(b.i); autoRm.set(b.i, i); }
+      if (!on && autoRm.get(b.i) === i) { removed.delete(b.i); autoRm.delete(b.i); }
+    }
+  }
+}
 function renderInsp() {
   const fc = faces.find((f) => f.i === selFace);
   if (!fc) { $("insp").innerHTML = '<span class="muted">도면에서 면을 누르면 정보가 여기 나와요.</span>'; return; }
   if (removed.has(fc.i)) { $("insp").innerHTML = `<div><b>${esc(fc.code)}</b> · 면수에서 삭제했어요${fc.special ? ` (${fc.special.n}면)` : ""}</div><button id="unrm" style="margin-top:6px">되돌리기</button>`; return; }
-  $("insp").innerHTML = fc.special ? `<div><b>${esc(fc.code)}</b> · ${esc(spKind(fc.special))} · ${fc.special.n}면</div><div>${fc.special.fromText ? "글씨" : "블록"}: ${esc(fc.special.group === "기타집기" ? fc.label : fc.special.block)}</div>${catSelect(fc)}<button id="rm" style="margin-top:8px">이 집기 삭제 (${fc.special.n}면)</button>` : `<div><b>${esc(fc.code)}</b> · ${fc.wall ? "벽면" : "중앙"} · 높이 ${fc.height.toLocaleString()}mm</div><label class="f" style="margin:4px 0">품목명<input type="text" data-lab="${fc.i}" value="${esc(fc.label || "")}" placeholder="품목명 입력 후 Enter"></label><div>근거: ${esc(why(fc))}</div>${catSelect(fc)}<button id="rm" style="margin-top:8px">이 면 삭제</button>`;
+  $("insp").innerHTML = fc.special ? `<div><b>${esc(fc.code)}</b> · ${esc(spKind(fc.special))} · ${fc.special.n}면</div><div>${fc.special.fromText ? "글씨" : "블록"}: ${esc(fc.special.group === "기타집기" ? fc.label : fc.special.block)}</div>${catSelect(fc)}<button id="rm" style="margin-top:8px">이 집기 삭제 (${fc.special.n}면)</button>` : `<div><b>${esc(fc.code)}</b> · ${fc.wall ? "벽면" : "중앙"} · 높이 ${fc.height.toLocaleString()}mm</div><label class="f" style="margin:4px 0">품목명<input type="text" data-lab="${fc.i}" value="${esc(fc.label || "")}" placeholder="품목명 입력 후 Enter"></label><div>근거: ${esc(why(fc))}</div>${catSelect(fc)}${wallBtns(fc)}<button id="rm" style="margin-top:8px">이 면 삭제</button>`;
 }
 
 document.addEventListener("change", async (e) => {
