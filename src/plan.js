@@ -12,7 +12,7 @@
     wallSideMax: 1500,  // a wall (gondola front) to the side of a center run never wider than this when it can be helped
     main: 1500,         // 주동선 width; 0 = none
     maxGap: 1600,       // no aisle wider than this
-    mainH: 14,          // height of runs lining the 주동선
+    mainH: 0,           // 12-21: 주동선 옆 높이 규칙 삭제 (0 = 쓰지 않음). 벽면집기 옆 = highH, 나머지 = centerH
     mukt: false,        // draw leftover wall length as 먹통 (off: just leave the margin)
     head: true,         // a run on the 주동선 axis where it ends, GE facing the aisle
     headUnits: "auto",  // run length in the band at the 주동선's end (auto = 한 줄 최대 칸수 - 1)
@@ -983,11 +983,25 @@
           if (isFinite(lo) && lo < a) { len += a - lo; a = lo; }
           if (isFinite(hi) && hi > a + len) len = hi - a;
         }
+        // 벽면 곤돌라끼리는 절대 겹치지 않아요 (user 12-21): 이미 놓인 직각 벽면 곤돌라가 이 줄의 띠 안에 있으면 그 앞에서 끊어요
+        for (const w of units) {
+          if (w.kind !== "wall" || Math.abs(w.ux * ux + w.uy * uy) > 0.5) continue;
+          const ts = w.pts.map((q) => (q.x - s.x1) * ux + (q.y - s.y1) * uy), ds = w.pts.map((q) => (q.x - s.x1) * nx + (q.y - s.y1) * ny);
+          if (Math.max(...ds) < 10 || Math.min(...ds) > WALL_D - 10) continue;
+          const t0 = Math.min(...ts), t1 = Math.max(...ts);
+          if (t1 <= a || t0 >= a + len) continue;
+          if (t0 <= a + 1 && t1 < a + len) { len -= t1 - a; a = t1; } else if (t1 >= a + len - 1 && t0 > a) len = t0 - a;
+        }
         if (len < 650 + 50) continue;
         // the run fills the stretch leaving 0~30 at each end (WALL_END); what can't be filled goes to the far end
         const fit = fitWall(len, WIDE9 ? [900] : [900, 700, 600], false, 0);
         if (!fit) continue;
-        const run = { units: [], len };
+        wallRuns.push(makeWallRun({ s, ux, uy, nx, ny }, a, len, fit));
+      }
+    }
+    function makeWallRun(geo, a, len, fit) {
+        const { s, ux, uy, nx, ny } = geo;
+        const run = { units: [], len, geo, a };
         const spare = len - fit.length, lead = Math.min(WALL_END, Math.max(0, spare / 2));
         let t = a + lead;
         fit.mods.forEach((m, k) => {
@@ -1008,9 +1022,36 @@
         if (opt.mukt && left > WALL_END + 1) {
           const m0 = end, m1 = a + len - WALL_END;
           const pts = [[m0, 10], [m1, 10], [m1, 10 + WALL_D], [m0, 10 + WALL_D]].map(([tt, dd]) => ({ x: s.x1 + ux * tt + nx * dd, y: s.y1 + uy * tt + ny * dd }));
-          mukt.push({ pts, w: m1 - m0 }); markPoly(pts, 1);
+          mukt.push({ pts, w: m1 - m0 }); markPoly(pts, 1); run.mukt = mukt[mukt.length - 1];
         }
-        wallRuns.push(run);
+        return run;
+    }
+    // 코너: 직각 벽면 곤돌라에 가려지는 앞면은 최대 150까지 (user 12-21 그림). 줄 끝이 다른 줄 앞면 바로 앞에 붙어
+    // 그 앞면을 150보다 많이 가리면, 가려지는 쪽 줄을 코너에서 떼어(가려지는 폭 150) 다시 채워요.
+    {
+      const COVER = 150;
+      for (let pass = 0; pass < 2; pass++) for (let ti = 0; ti < wallRuns.length; ti++) {
+        const T = wallRuns[ti]; if (!T.geo || !T.units.length) continue;
+        const { s, ux, uy, nx, ny } = T.geo;
+        let a = T.a, len = T.len, changed = false;
+        for (const R of wallRuns) {
+          if (R === T || !R.units.length || Math.abs(R.geo.ux * ux + R.geo.uy * uy) > 0.5) continue;
+          for (const w of R.units) {
+            const ts = w.pts.map((q) => (q.x - s.x1) * ux + (q.y - s.y1) * uy), ds = w.pts.map((q) => (q.x - s.x1) * nx + (q.y - s.y1) * ny);
+            const d0 = Math.min(...ds), d1 = Math.max(...ds), t0 = Math.min(...ts), t1 = Math.max(...ts);
+            if (d0 > WALL_D + 300 || d1 < WALL_D - 10) continue; // not standing right in front of T
+            const c0 = Math.max(t0, a), c1 = Math.min(t1, a + len); if (c1 - c0 <= COVER + 1) continue; // covers T's front by c1-c0
+            if (t0 <= a + 300) { const na = t1 - COVER; if (na > a) { len -= na - a; a = na; changed = true; } }
+            else if (t1 >= a + len - 300) { const ne = t0 + COVER; if (ne < a + len) { len = ne - a; changed = true; } }
+          }
+        }
+        if (!changed) continue;
+        // take T's units out and fill the shorter stretch again
+        for (const u of T.units) { const k = units.indexOf(u); if (k >= 0) units.splice(k, 1); }
+        if (T.mukt) { const k = mukt.indexOf(T.mukt); if (k >= 0) mukt.splice(k, 1); }
+        const fit = len >= 650 + 50 ? fitWall(len, WIDE9 ? [900] : [900, 700, 600], false, 0) : null;
+        const nr = fit ? makeWallRun(T.geo, a, len, fit) : { units: [], len: 0, geo: T.geo, a };
+        wallRuns[ti] = nr;
       }
     }
 
@@ -2926,6 +2967,17 @@
       rs.push(...added);
       if (backGE) notes.push(`기둥 예시대로: 기둥에 딱 붙은 줄 끝 ${backGE}곳은 기둥 반대편에 엔드를 붙였어요.`);
     }
+    // ---- 기둥을 사이에 둔 두 덩어리 (user 12-21): 기둥 양쪽에 딱 붙은 같은 줄 두 조각은 한 덩어리로 봐요.
+    // 다만 기둥 쪽에 엔드가 있는 조각(엔드가 각각 있는 덩어리)이거나, 합치면 한 줄 최대 칸수(엔드 포함)를 넘으면 잇지 않아요.
+    const joinCols = colGrid.cols.filter((c) => Math.max(c.x1 - c.x0, c.y1 - c.y0) <= 1500);
+    const joinCol = (a2, b2) => { // a2 before b2 on one line, a column between them, both against it
+      if (!a2 || !b2 || a2.hz !== b2.hz || Math.abs(a2.v - b2.v) > 30) return null;
+      const g0 = a2.st + a2.runLen, g1 = b2.st;
+      return joinCols.find((c) => { const [p0, p1] = a2.hz ? [c.x0, c.x1] : [c.y0, c.y1], [w0, w1] = a2.hz ? [c.y0, c.y1] : [c.x0, c.x1];
+        return Math.min(w1, a2.v + CEN_D) - Math.max(w0, a2.v) > 100 && p0 - g0 <= 250 && g1 - p1 <= 250 && p0 >= g0 - 50 && p1 <= g1 + 50; }) || null;
+    };
+    const joinedAcross = (a2, b2) => { if (a2.st > b2.st) [a2, b2] = [b2, a2];
+      return !!joinCol(a2, b2) && !a2.geE && !b2.geS && !a2.loneGE && !b2.loneGE && nU(a2) + nU(b2) <= opt.maxUnits; };
     // ---- final: a column never has runs against it on both sides of one line (user 12-18: '기둥을 사이에 두고 두 덩어리가
     // 이어지는 경우는 없다'). The side that sticks out past the rows next to it (into the cross aisle) goes back to their
     // end line with its GE; with no rows next to it, the shorter side goes back until the aisle (가로 통로) is open ----
@@ -2943,12 +2995,15 @@
         const lo = live.filter((r2) => end(r2) <= p0 + 50 && p0 - end(r2) <= 450).sort((a2, b2) => end(b2) - end(a2))[0];
         const hi = live.filter((r2) => r2.st >= p1 - 50 && r2.st - p1 <= 450).sort((a2, b2) => a2.st - b2.st)[0];
         if (!lo || !hi) continue;
+        if (joinedAcross(lo, hi)) continue; // 12-21: 한 덩어리 (엔드 없음, 최대 칸수 이내)
         // where do the rows next to each piece end (same side of the column, next lines over)?
         const nbOf = (r2) => rs.filter((o) => o !== r2 && !o.dead && o.hz === hz && Math.abs(o.v - r2.v) > CEN_D - 50 && Math.abs(o.v - r2.v) <= 2 * CEN_D + opt.aisleMax + 50);
         const loNb = nbOf(lo).filter((o) => o.st < p0 && end(o) <= p1 + 50 && end(o) > lo.st), hiNb = nbOf(hi).filter((o) => end(o) > p1 && o.st >= p0 - 50 && o.st < end(hi));
         // a column inside an island (the rows next to it run on past the column): the row through it stays in two
         // pieces flush on both sides, like the CAD example — only a column out in an aisle between islands splits them
-        if (nbOf(lo).concat(nbOf(hi)).some((o) => o.st < p0 - 50 && end(o) > p1 + 50)) continue;
+        // 12-21: 한 덩어리로 못 보는 경우(기둥 쪽 엔드, 최대 칸수 초과)는 섬 안 기둥이라도 잇지 않아요
+        const overJoin = !!joinCol(lo, hi) && (lo.geE || hi.geS || nU(lo) + nU(hi) > opt.maxUnits);
+        if (!overJoin && nbOf(lo).concat(nbOf(hi)).some((o) => o.st < p0 - 50 && end(o) > p1 + 50)) continue;
         const loLine = loNb.length ? Math.max(...loNb.map(end)) : null, hiLine = hiNb.length ? Math.min(...hiNb.map((o) => o.st)) : null;
         const loOut = loLine == null ? -Infinity : end(lo) - loLine, hiOut = hiLine == null ? -Infinity : hiLine - hi.st; // how far each sticks out past its rows
         let pull = null;
@@ -3045,6 +3100,7 @@
           const g0 = b2.st - (a2.st + a2.runLen);
           if (g0 < -3000 || g0 >= opt.cross - 5) continue; // ends past each other (staggered) count as well
           if (g0 >= -5 && g0 < 30 && Math.abs(a2.v - b2.v) < 10) continue; // one run butting on one line: kept
+          if (joinedAcross(a2, b2)) continue; // 12-21: 기둥을 사이에 둔 한 덩어리
           const vic = nU(a2) < nU(b2) || (nU(a2) === nU(b2) && a2.runLen < b2.runLen) ? a2 : b2, atEnd = vic === a2;
           let guard = 0;
           while (b2.st - (a2.st + a2.runLen) < opt.cross - 5 && guard++ < 20) {
@@ -3100,7 +3156,7 @@
         // runs lining the 주동선 use the 주동선 height; otherwise runs next to wall gondolas are high
         let H = r2.high ? opt.highH : opt.centerH;
 
-        if (spine && !r2.band) { // the band at the 주동선's end follows the wall rule (next to wall gondolas → high)
+        if (opt.mainH && spine && !r2.band) { // the band at the 주동선's end follows the wall rule (next to wall gondolas → high)
           const t0 = r2.st, t1 = r2.st + r2.runLen, v0 = r2.v, v1 = r2.v + CEN_D;
           // spine coordinate range in (u,v) terms
           const near = allSpines.some((sp) => {
@@ -3433,7 +3489,7 @@
     const line = (layer, a, b) => ents.push(["LINE", layer, a, b]);
     // original geometry
     if (opts.keepOriginal !== false) for (const s of res.segs) line(lay(s.layer || "0", s.kind === "door" ? 3 : s.kind === "window" ? 4 : 8), { x: s.x1, y: s.y1 }, { x: s.x2, y: s.y2 });
-    const LG = lay("배치-곤돌라", 2), LC = lay("배치-계산대", 1), LM = lay("배치-먹통", 9), LT = lay("배치-글씨", 7);
+    const LG = lay("곤도라 배치", 2), LC = lay("배치-계산대", 1), LM = lay("배치-먹통", 9), LT = lay("배치-글씨", 7);
     const codes = new Map();
     res.units.forEach((u) => { const m = u.code.match(/^(GE?)-(\d+)-(\d+)$/); codes.set(u.code, { w: u.w, d: u.d }); });
     const blocks = [];
@@ -3518,7 +3574,7 @@
     const STY = tplText.includes("\n나눔고딕\n") ? "나눔고딕" : "Standard";
     const insert = (layer, name, at, rot, xs) => { ent("INSERT", layer, "AcDbBlockReference"); p(2, name); p(10, f(at.x)); p(20, f(at.y)); p(30, 0); p(41, xs || 1); p(42, 1); p(43, 1); p(50, f(((rot || 0) % 360 + 360) % 360)); };
     for (const s of res.segs) line(lay(s.layer, s.kind === "door" ? 3 : s.kind === "window" ? 4 : 8), { x: s.x1, y: s.y1 }, { x: s.x2, y: s.y2 });
-    const LG = lay("01. 다이소 집기 - 기본", 7), LC = lay("배치-계산대", 1), LM = lay("배치-먹통", 8), LT = lay("배치-글씨", 7);
+    const LG = lay("곤도라 배치", 7), LC = lay("배치-계산대", 1), LM = lay("배치-먹통", 8), LT = lay("배치-글씨", 7);
     const missing = new Set();
     res.units.forEach((u) => { if (!blocksIn.has(u.code)) { missing.add(u.code); return; } insert(LG, u.code, u.ins, u.ins.rot); });
     if (res.checkout) res.checkout.parts.forEach((pa) => {
@@ -3540,6 +3596,7 @@
 
 
   // ---------- keep the uploaded DXF byte-for-byte and add the layout on top ----------
+
   function appendToOriginal(bytes, res, tplText) {
     const dec = new TextDecoder("windows-1252");
     const S = dec.decode(bytes);
@@ -3630,7 +3687,7 @@
     const STY = (ensureStyle("나눔고딕"), names.STYLE.has(key("나눔고딕")) ? "나눔고딕" : "Standard");
     const text = (layer, at, h, str) => { ent("TEXT", layer, "AcDbText"); ents.push(["10", f(at.x)], ["20", f(at.y)], ["30", "0"], ["40", f(h)], ["1", str], ["50", "0"], ["7", STY], ["72", "1"], ["11", f(at.x)], ["21", f(at.y)], ["31", "0"], ["100", "AcDbText"], ["73", "2"]); };
     const insert = (layer, name, at, rot, xs) => { ent("INSERT", layer, "AcDbBlockReference"); ents.push(["2", name], ["10", f(at.x)], ["20", f(at.y)], ["30", "0"], ["41", String((xs || 1) / u)], ["42", sc], ["43", sc], ["50", String(Math.round((((rot || 0) % 360 + 360) % 360) * 1e6) / 1e6)]); };
-    const LG = ensureLayer("01. 다이소 집기 - 기본", 7), LC = ensureLayer("배치-계산대", 1), LM = ensureLayer("먹통", 8), LT = ensureLayer("배치-글씨", 7);
+    const LG = ensureLayer("곤도라 배치", 7), LC = ensureLayer("배치-계산대", 1), LM = ensureLayer("먹통", 8), LT = ensureLayer("배치-글씨", 7);
     const missing = new Set();
     for (const un of res.units) { if (!ensureBlock(un.code)) { missing.add(un.code); continue; } insert(LG, un.code, un.ins, un.ins.rot); }
     if (res.checkout) res.checkout.parts.forEach((pa) => {
