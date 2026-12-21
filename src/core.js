@@ -587,8 +587,16 @@
     }
     faces.forEach((fc) => {
       const s = sideOf(fc); fc.cx = s.A.x + s.ux * s.w / 2 + s.nx * 300; fc.cy = s.A.y + s.uy * s.w / 2 + s.ny * 300;
-      fc.code = fc.f.code; fc.height = fc.f.height; fc.wall = fc.f.height >= 2100;
+      fc.code = fc.f.code; fc.height = fc.f.height;
     });
+    // 벽면 = 벽에 세운 단면 곤돌라 (12-21): 한쪽 면만 쓰는 곤돌라(GE 엔드 제외). 높이 2100 이상이거나,
+    // 높은 곤돌라와 한 줄로 이어져 벽에 붙은 낮은 곤돌라(계단하부 등)도 포함. 양면 곤돌라·GE 엔드는 중앙.
+    // (뒤에 다른 집기가 붙었는지로 빼는 방법은 시험 도면 3곳 모두 벽 모서리를 잘못 빼서 쓰지 않음)
+    {
+      const used = new Map(); faces.forEach((fc) => { if (!used.has(fc.f)) used.set(fc.f, new Set()); used.get(fc.f).add(fc.side); });
+      kept.forEach((f) => { const u = used.get(f); f.wallFix = !f.ge && !!f.single && !!u && u.size === 1; });
+      faces.forEach((fc) => { fc.wall = !!fc.f.wallFix; });
+    }
     // face lines: faces on the same side line of touching bays, ordered along the line,
     // with the end cap (a perpendicular face touching the line end) where there is one
     const chains = [];

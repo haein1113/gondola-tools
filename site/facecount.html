@@ -165,7 +165,7 @@ tr.pick{cursor:pointer}tr.pick:hover td{background:var(--hover,rgba(0,0,0,.04))}
   <details><summary>세는 기준</summary>
     <div class="card" style="margin-top:8px"><ul style="margin:0;padding-left:20px">
       <li>양면 곤돌라 1칸 = 2면, 벽면 집기·GE(편면) 집기 1칸 = 1면.</li>
-      <li>집기 코드 끝 숫자가 높이예요(26 → 2600mm). 2100 이상은 벽면, 그 외와 GE 엔드는 중앙.</li>
+      <li>벽면 = 벽에 세운 단면 곤돌라(한쪽 면만 쓰는 곤돌라). 높이 2100 이상(코드 끝 21 이상)이거나, 높은 곤돌라와 한 줄로 이어져 벽에 붙은 낮은 곤돌라도 벽면. 양면 곤돌라와 GE 엔드는 중앙.</li>
       <li>특화 평대는 26년 특화 집기 평면 정리 블록(10.31 면수환산) 기준으로 중앙형 평대·엔드형 평대 열에 나눠 세요: 중앙형 평대(식품·도자기·유리·화장품·반려·내추럴·홈카페·원예·캠핑·문구 평대, 패션게이트 좌·우, 중앙형 평대) 6면, 앤드형 평대(식품·인형·디즈니·문구·원예·파티·여행·반려·유리·내추럴 엔드, 건강기능식품 엔드, 계단식 평대) 3면, 화장품 TOP 6면(중앙형). 패션행거 2면, 패션 엔드형 게이트·ACC 엔드·일본상품 엔드 1면은 엔드형 평대 열에 넣어요.</li>
       <li>기타집기는 기타집기 열에 따로 세요: 2단벌크 2면, 문구 회전매대·키링 집기·더미매대·4단행사집기·훌라후프집기·계산대 연계집기 1면. 블록이 없으면 집기 레이어의 글씨(예: '2단벌크 900*700')로 찾아요. 슬라이딩 집기·냉동고는 놓인 중앙 곤돌라 면수에 포함돼서 따로 세지 않아요.</li>
       <li>카테고리가 정해지지 않은 집기(중앙형 평대, 계단식 평대, 홈카페 평대, 2단벌크 등)는 집기 글씨나 가장 가까운 품목명으로 분류하고, 없으면 미분류로 둬요. 면을 눌러 바꿀 수 있어요.</li>
@@ -774,8 +774,16 @@ window.GFC_STANDALONE=true;window.GFC_MAPDATE="2026-12-17";window.GFC_SEED=[{"k"
     }
     faces.forEach((fc) => {
       const s = sideOf(fc); fc.cx = s.A.x + s.ux * s.w / 2 + s.nx * 300; fc.cy = s.A.y + s.uy * s.w / 2 + s.ny * 300;
-      fc.code = fc.f.code; fc.height = fc.f.height; fc.wall = fc.f.height >= 2100;
+      fc.code = fc.f.code; fc.height = fc.f.height;
     });
+    // 벽면 = 벽에 세운 단면 곤돌라 (12-21): 한쪽 면만 쓰는 곤돌라(GE 엔드 제외). 높이 2100 이상이거나,
+    // 높은 곤돌라와 한 줄로 이어져 벽에 붙은 낮은 곤돌라(계단하부 등)도 포함. 양면 곤돌라·GE 엔드는 중앙.
+    // (뒤에 다른 집기가 붙었는지로 빼는 방법은 시험 도면 3곳 모두 벽 모서리를 잘못 빼서 쓰지 않음)
+    {
+      const used = new Map(); faces.forEach((fc) => { if (!used.has(fc.f)) used.set(fc.f, new Set()); used.get(fc.f).add(fc.side); });
+      kept.forEach((f) => { const u = used.get(f); f.wallFix = !f.ge && !!f.single && !!u && u.size === 1; });
+      faces.forEach((fc) => { fc.wall = !!fc.f.wallFix; });
+    }
     // face lines: faces on the same side line of touching bays, ordered along the line,
     // with the end cap (a perpendicular face touching the line end) where there is one
     const chains = [];
@@ -1095,7 +1103,7 @@ function classify() {
     const saved = exact(label);
     const mixed = j.mixed && !saved; // a label saved as a whole is confirmed
     const check = !(f.forceCat && !edited) && !j.fixed && (!auto || (src !== "도면" && src !== "직접 입력") || mixed); // 여행·화분/조화·국민득템 등 고정 단어는 확인 불필요
-    return { i, f, code: f.code, height: f.height, wall: f.height >= 2100, label, src, edited, auto, cat, mixed, check, floor: G.floorOf(f.f.wb, floors) };
+    return { i, f, code: f.code, height: f.height, wall: !!f.wall, label, src, edited, auto, cat, mixed, check, floor: G.floorOf(f.f.wb, floors) };
   });
   // 1-2 faces of another category boxed in by the same category on both sides follow their neighbours
   const fix = G.smooth(result.chains || [], (i) => faces[i].auto, (i) => faces[i].f.forceCat || !!exact(faces[i].label) || overrides[i] !== undefined);
@@ -1366,8 +1374,10 @@ const why = (fc) => fc.special ? (fc.special.guess ? "블록 없음 · " + fc.sp
 
 function renderChk() {
   const faces = V();
-  const row = (fc) => `<tr data-i="${fc.i}" class="pick${selFace === fc.i ? " on" : ""}" title="누르면 도면에서 이 면을 보여줘요"><td style="white-space:nowrap">${esc(fc.code)}</td><td>${fc.special ? esc(fc.label || "-") : `<input type="text" data-lab="${fc.i}" value="${esc(fc.label || "")}" placeholder="품목명 입력" style="width:100%;min-width:120px">`}</td><td><span class="tag${fc.auto ? "" : " w"}">${esc(why(fc))}</span></td><td>${catSelect(fc)}${fc.label && fc.label !== "시즌" ? `<label class="muted" style="display:flex;gap:6px;align-items:center;margin-top:4px"><input type="checkbox" data-save="${fc.i}"${(() => { const s = exact(fc.label); return s && s.c === fc.cat ? " checked" : ""; })()}>이 품목명은 앞으로도</label>` : ""}</td></tr>`;
-  const list = faces.filter(isPending), done = faces.filter(isDone);
+  const row = (fc) => `<tr data-i="${fc.i}" class="pick${selFace === fc.i ? " on" : ""}" title="누르면 도면에서 이 면을 보여줘요"><td style="white-space:nowrap">${esc(fc.code)}${fc.special && fc.special.n > 1 ? ` <span class="muted">(${fc.special.n}면)</span>` : ""}</td><td>${fc.special ? esc(fc.label || "-") : `<input type="text" data-lab="${fc.i}" value="${esc(fc.label || "")}" placeholder="품목명 입력" style="width:100%;min-width:120px">`}</td><td><span class="tag${fc.auto ? "" : " w"}">${esc(why(fc))}</span></td><td>${catSelect(fc)}${fc.label && fc.label !== "시즌" ? `<label class="muted" style="display:flex;gap:6px;align-items:center;margin-top:4px"><input type="checkbox" data-save="${fc.i}"${(() => { const s = exact(fc.label); return s && s.c === fc.cat ? " checked" : ""; })()}>이 품목명은 앞으로도</label>` : ""}</td></tr>`;
+  // 평대·기타집기는 집기 하나에 한 줄 (6면짜리 반려 평대도 1줄) — 12-21
+  const one = (fs) => { const seen = new Set(); return fs.filter((f) => !f.special || (seen.has(f.special) ? false : (seen.add(f.special), true))); };
+  const list = one(faces.filter(isPending)), done = one(faces.filter(isDone));
   $("chk").tBodies[0].innerHTML = list.length ? list.map(row).join("") : `<tr><td colspan="4" class="muted">${done.length ? "모두 확인했어요." : "확인할 면이 없어요."}</td></tr>`;
   $("doneN").textContent = done.length;
   $("doneWrap").classList.toggle("hidden", !done.length);
