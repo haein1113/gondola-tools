@@ -1,7 +1,7 @@
 // Gondola face counter core: DXF (parsed by dxf-parser) -> faces with labels and categories
 (function (root) {
   const CODE_RE = /^(GE?)-(\d+)-(\d+)$/;
-  const NOISE_RE = /\d+\s*\*\s*\d+|\d\s*단\s*벌크|벌크\s*스테이지|평대|냉장고|계산대|포장대|포스대|창고|>|사다리|경량랙|캐비넷|책상|사무용|^[\d,.\s+-]+$/;
+  const NOISE_RE = /\d+\s*\*\s*\d+|\d\s*단\s*벌크|벌크\s*스테이지|평대|냉장고(?!\s*정리)|계산대|포장대|포스대|창고|>|사다리|경량랙|캐비넷|책상|사무용|^[\d,.\s+-]+$/;
 
   const DEFAULT_CATS = ["수납","세탁","청소","국민득템","욕실","도자기/유리","홈카페","밀폐","주방 조리/테이블","주방 위생/일회","홈데코","반려동물","뜨개/수예/신발관리","공구/차량","원예/조화","홈트/스포츠","캠핑","여행","식품","문구","화장품/미용","패션","내추럴","일본상품","인테리어","택배/폴꾸/포장/파티","건강코너","완구/인형/디즈니/캐릭터","디지털","ACC","천원의 행복","계산대 연계집기","시즌"];
 
@@ -471,6 +471,8 @@
       if (touch.length) sp.touchCat = touch[0].cat;
     }
     // assign each label to the closest face side in front of it
+    // 곤돌라를 감싸는 묶음 블록(테두리만 있는 그룹)은 다른 집기가 아니에요 (수색역 여행 섬, 12-22)
+    const othersSolo = others.filter((o) => !kept.some((f) => { const cx = (f.wb.x0 + f.wb.x1) / 2, cy = (f.wb.y0 + f.wb.y1) / 2; return cx > o.wb.x0 && cx < o.wb.x1 && cy > o.wb.y0 && cy < o.wb.y1; }));
     const DMAX = 1150, TOL = 60;
     const hits = new Map();
     for (const L of labels) {
@@ -485,7 +487,7 @@
       }));
       if (!best) continue;
       // a label sitting closer to another fixture (special fixture, table) describes that fixture, not the gondola
-      const dOther = Math.min(Infinity, ...others.map((o) => {
+      const dOther = Math.min(Infinity, ...othersSolo.map((o) => {
         const dx = Math.max(o.wb.x0 - L.x, 0, L.x - o.wb.x1), dy = Math.max(o.wb.y0 - L.y, 0, L.y - o.wb.y1);
         return Math.hypot(dx, dy);
       }));
@@ -546,8 +548,25 @@
     const labeled = new Set();
     faces.forEach((fc) => { if (fc.label) labeled.add(gf(fc.fi)); });
     faces.forEach((fc) => { if (!labeled.has(gf(fc.fi))) { fc.forceCat = "시즌"; fc.src = "빈 곤돌라"; } });
-    // inherit labels from adjacent collinear faces
     const sideOf = (fc) => fc.f.sides.find((s) => s.side === fc.side);
+    // 빈 면이 한 줄로 3면 이상 이어지면 시즌 (user 12-22): 옆 칸이나 뒤쪽(붙은 집기) 품목명을 물려받지 않아요.
+    // 같은 방향을 보고 한 줄로 붙어 있는 품목명 없는 면끼리 묶어서 센다.
+    {
+      const SEASON_RUN = 3;
+      const empty = faces.filter((fc) => !fc.label && !fc.forceCat);
+      const par = empty.map((_, i) => i), fd = (i) => (par[i] === i ? i : (par[i] = fd(par[i])));
+      for (let i = 0; i < empty.length; i++) for (let j = i + 1; j < empty.length; j++) {
+        const s = sideOf(empty[i]), t = sideOf(empty[j]);
+        if (s.nx * t.nx + s.ny * t.ny < 0.99) continue;
+        const dx = t.A.x - s.A.x, dy = t.A.y - s.A.y;
+        if (Math.abs(dx * s.nx + dy * s.ny) > 80) continue;
+        const u = dx * s.ux + dy * s.uy, gap = u >= 0 ? u - s.w : -u - t.w;
+        if (gap <= 120) par[fd(i)] = fd(j);
+      }
+      const n = new Map(); empty.forEach((_, i) => n.set(fd(i), (n.get(fd(i)) || 0) + 1));
+      empty.forEach((fc, i) => { if (n.get(fd(i)) >= SEASON_RUN) { fc.forceCat = "시즌"; fc.src = "빈 곤돌라"; } });
+    }
+    // inherit labels from adjacent collinear faces
     for (let pass = 0; pass < 6; pass++) {
       for (const fc of faces) {
         if (fc.label || fc.forceCat) continue;

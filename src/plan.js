@@ -1001,7 +1001,7 @@
     }
     function makeWallRun(geo, a, len, fit) {
         const { s, ux, uy, nx, ny } = geo;
-        const run = { units: [], len, geo, a };
+        const run = { units: [], len, geo, a, modSum: fit.mods.reduce((x, y) => x + y, 0) };
         const spare = len - fit.length, lead = Math.min(WALL_END, Math.max(0, spare / 2));
         let t = a + lead;
         fit.mods.forEach((m, k) => {
@@ -1026,10 +1026,11 @@
         }
         return run;
     }
-    // 코너: 직각 벽면 곤돌라에 가려지는 앞면은 최대 150까지 (user 12-21 그림). 줄 끝이 다른 줄 앞면 바로 앞에 붙어
-    // 그 앞면을 150보다 많이 가리면, 가려지는 쪽 줄을 코너에서 떼어(가려지는 폭 150) 다시 채워요.
+    // 코너: 직각 벽면 곤돌라에 가려지는 앞면 (user 12-21 그림). 우선순위: ① 줄에 남는 공간이 있으면 줄을 그쪽으로 밀어
+    // 가리지 않게(곤돌라 수·폭은 그대로), ② 그래도 안 되면 가려지는 폭을 최대 150까지만 두고 줄을 줄여 다시 채워요.
     {
-      const COVER = 150;
+      const COVER = 150, mods0 = WIDE9 ? [900] : [900, 700, 600];
+      const sumOf = (f) => (f ? f.mods.reduce((x, y) => x + y, 0) : 0);
       for (let pass = 0; pass < 2; pass++) for (let ti = 0; ti < wallRuns.length; ti++) {
         const T = wallRuns[ti]; if (!T.geo || !T.units.length) continue;
         const { s, ux, uy, nx, ny } = T.geo;
@@ -1040,9 +1041,16 @@
             const ts = w.pts.map((q) => (q.x - s.x1) * ux + (q.y - s.y1) * uy), ds = w.pts.map((q) => (q.x - s.x1) * nx + (q.y - s.y1) * ny);
             const d0 = Math.min(...ds), d1 = Math.max(...ds), t0 = Math.min(...ts), t1 = Math.max(...ts);
             if (d0 > WALL_D + 300 || d1 < WALL_D - 10) continue; // not standing right in front of T
-            const c0 = Math.max(t0, a), c1 = Math.min(t1, a + len); if (c1 - c0 <= COVER + 1) continue; // covers T's front by c1-c0
-            if (t0 <= a + 300) { const na = t1 - COVER; if (na > a) { len -= na - a; a = na; changed = true; } }
-            else if (t1 >= a + len - 300) { const ne = t0 + COVER; if (ne < a + len) { len = ne - a; changed = true; } }
+            const c0 = Math.max(t0, a), c1 = Math.min(t1, a + len); if (c1 - c0 <= 1) continue; // covers T's front by c1-c0
+            const atStart = t0 <= a + 300, atEnd = !atStart && t1 >= a + len - 300; if (!atStart && !atEnd) continue;
+            // ① no cover at all if the same gondolas still fit in what is left
+            const na0 = atStart ? t1 : a, nl0 = atStart ? a + len - t1 : t0 - a;
+            const f0 = nl0 >= 650 ? fitWall(nl0, mods0, false, 0) : null;
+            if (f0 && sumOf(f0) >= T.modSum - 1) { a = na0; len = nl0; changed = true; continue; }
+            // ② otherwise up to 150 of the front may be covered
+            if (c1 - c0 <= COVER + 1) continue;
+            if (atStart) { const na = t1 - COVER; if (na > a) { len -= na - a; a = na; changed = true; } }
+            else { const ne = t0 + COVER; if (ne < a + len) { len = ne - a; changed = true; } }
           }
         }
         if (!changed) continue;
