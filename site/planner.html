@@ -2192,7 +2192,34 @@ window.GFC_STANDALONE=true;
         lo += 25; hi -= 25; // stay off the cell edges
         const n = st.length, span = hi - lo;
         if (opt.debug) console.log('stack', hz ? 'h' : 'v', n, 'u', Math.round(u0), Math.round(u1), 'v', Math.round(st[0].v), Math.round(st[n - 1].v), 'lo/hi', Math.round(lo), Math.round(hi), 'need', (n + 1) * CEN_D + n * opt.aisle, 'span', Math.round(span));
-        if (span < (n + 1) * CEN_D + n * opt.aisle) continue;
+        if (span < (n + 1) * CEN_D + n * opt.aisle) {
+          // 12-23 (2001): 줄 묶음 바깥에 한 줄이 통째로는 안 들어가도(끝 쪽 기둥·집기), 끝을 몇 칸 줄이면 들어가는 자리면 세워요
+          if (opt.edgeRow === false) continue;
+          let add = null;
+          for (const side of [1, -1]) {
+            const edgeV = side > 0 ? st[n - 1].v : st[0].v;
+            for (let gap = opt.aisleMax; gap >= opt.aisle && !add; gap -= 25) { // 넓게(최대값)부터: 남는 공간을 통로 쪽에 나눔
+              const v = Math.round((side > 0 ? edgeV + CEN_D + gap : edgeV - gap - CEN_D) / 5) * 5;
+              let best = null;
+              for (const q of st) for (let i = 0; i <= 3; i++) for (let j = 0; i + j <= 3; j++) {
+                const k = q.mods.length - i - j; if (k < Math.max(3, Math.ceil(q.mods.length / 2))) continue;
+                const mods = q.mods.slice(i, q.mods.length - j);
+                const geS = !!q.geS, geE = !!q.geE; // 엔드는 그대로 끝에 (안쪽 칸을 뺌)
+                const cut0 = q.mods.slice(0, i).reduce((x, y) => x + y, 0), cut1 = q.mods.slice(q.mods.length - j).reduce((x, y) => x + y, 0);
+                const runLen = q.runLen - cut0 - cut1, st0 = q.st + cut0;
+                if (best && mods.length <= best.mods.length) continue;
+                if (bandFree(hz, st0, st0 + runLen, v, others) && bandFree(hz, st0, st0 + runLen, v, st)) best = { st: st0, runLen, mods, geS, geE, useGE: geS || geE, src: q };
+              }
+              if (best) add = { v, best };
+            }
+            if (add) break;
+          }
+          if (opt.debug) console.log('  edgeRow', add ? add.v + ' ' + add.best.mods.length : 'none');
+          if (!add) continue;
+          rs.push(Object.assign({}, add.best.src, { v: add.v, st: add.best.st, runLen: add.best.runLen, mods: add.best.mods, geS: add.best.geS, geE: add.best.geE, useGE: add.best.useGE }));
+          delete rs[rs.length - 1].src; stackAdded++;
+          continue;
+        }
         // n+1 rows spread evenly over the span (aisle no wider than its maximum; leftover stays at the ends)
         const aisle = Math.min(opt.aisleMax, (span - (n + 1) * CEN_D) / n), total = (n + 1) * CEN_D + n * aisle, v0 = lo + (span - total) / 2;
         // even spacing; each row takes a shape from the stack (most common first) that is free at its place — a row
