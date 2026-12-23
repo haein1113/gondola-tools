@@ -214,7 +214,7 @@ window.GFC_STANDALONE=true;window.GFC_MAPDATE="2026-12-17";window.GFC_SEED=[{"k"
     ["클레이","문구"],["수정테이프","문구"],["풀테이프","문구"],["미술","문구"],["문구","문구"],["보드","문구"],["수첩","문구"],["다이어리","문구"],["펜","문구"],["필기","문구"],["연필","문구"],["지우개","문구"],["필통","문구"],["가위","문구"],["스탬프","문구"],["스테플러","문구"],["클립","문구"],["고무밴드","문구"],["파일","문구"],
     ["웨어","패션"],["웜","패션"],["양말","패션"],["스타킹","패션"],["패션","패션"],["파우치","패션"],["에코백","패션"],["가방","패션"],["선그라스","패션"],["선글라스","패션"],
     ["도자기","도자기/유리"],["유리식기","도자기/유리"],["와인","도자기/유리"],["머그","도자기/유리"],["티포트","도자기/유리"],["찻잔","도자기/유리"],
-    ["밀폐","밀폐"],["냉장고정리","밀폐"],["탁시리즈","밀폐"],["도시락일회","주방 위생/일회"],["도시락","밀폐"],["물병","밀폐"],["텀블러","밀폐"],["전자렌지","밀폐"],["저장용기","밀폐"],["찬통","밀폐"],
+    ["밀폐","밀폐"],["냉장고정리","밀폐"],["템바보드펜트리","수납"],["탁시리즈","밀폐"],["도시락일회","주방 위생/일회"],["도시락","밀폐"],["물병","밀폐"],["텀블러","밀폐"],["전자렌지","밀폐"],["저장용기","밀폐"],["찬통","밀폐"],
     ["일회","주방 위생/일회"],["지퍼백","주방 위생/일회"],["위생","주방 위생/일회"],["호일","주방 위생/일회"],["종이컵","주방 위생/일회"],["다시백","주방 위생/일회"],["믹싱볼","주방 위생/일회"],["주방대야","주방 위생/일회"],["고무장갑","주방 위생/일회"],["씽크","주방 위생/일회"],["행주","주방 위생/일회"],["주방세제","주방 위생/일회"],["수세미","주방 위생/일회"],["스카치","주방 위생/일회"],
     ["쟁반","주방 조리/테이블"],["멜라민","주방 조리/테이블"],["수저","주방 조리/테이블"],["티스푼","주방 조리/테이블"],["양식기","주방 조리/테이블"],["주방패브릭","주방 조리/테이블"],["조리","주방 조리/테이블"],["집게","주방 조리/테이블"],["가위집게","주방 조리/테이블"],["도마","주방 조리/테이블"],["과도","주방 조리/테이블"],["식도","주방 조리/테이블"],["채칼","주방 조리/테이블"],["냄비","주방 조리/테이블"],["후라이팬","주방 조리/테이블"],["뚜껑","주방 조리/테이블"],["스텐","주방 조리/테이블"],["양념","주방 조리/테이블"],["쿠킹","주방 조리/테이블"],["주걱","주방 조리/테이블"],
     ["베개","홈데코"],["방석","홈데코"],["쿠션","홈데코"],["발매트","홈데코"],["거실화","홈데코"],["EVA매트","홈데코"],["문닫힘","홈데코"],["문풍지","홈데코"],["시트지","홈데코"],
@@ -1165,7 +1165,7 @@ function classify() {
         let best = "", bn = 0; for (const [c, n] of cnt) if (n > bn) { best = c; bn = n; }
         return best;
       })();
-      const auto = sp.cat || islandCat || (sp.text && G.judge(sp.text, m).cat) || (sp.nearList || (sp.near ? [sp.near] : [])).map((x) => G.judge(x, m).cat).find(Boolean) || sp.touchCat || "";
+      let auto = sp.cat || islandCat || (sp.text && G.judge(sp.text, m).cat) || (sp.nearList || (sp.near ? [sp.near] : [])).map((x) => G.judge(x, m).cat).find(Boolean) || sp.touchCat || "";
       // 기타집기 세부 이름: 바로 옆(0.7m 안)에 품목명이 적혀 있으면 "리빙 박스(2단벌크)", 없으면 "2단벌크(세부없음)" (12-18)
       let label = sp.name;
       if (sp.group === "기타집기") {
@@ -1173,7 +1173,10 @@ function classify() {
         const k = nl.findIndex((x, j) => (nd[j] ?? 9999) <= 700 && G.judge(x, m).cat);
         label = k >= 0 ? `${nl[k].replace(/\s+/g, " ").trim()}(${sp.name})` : `${sp.name}(세부없음)`;
       }
-      faces.push({ i, special: sp, code: sp.name, height: 0, wall: false, label, src: spKind(sp), auto, cat: overrides[i] ?? auto, mixed: false, check: !!sp.guess, floor: G.floorOf(sp.wb, floors) });
+      // 기타집기 이름 직접 바꾸기 (12-22): 바꾼 이름으로 카테고리도 다시 읽어요
+      const orig = label, spEdited = sp.group === "기타집기" && labelEdits[i] !== undefined;
+      if (spEdited) { label = labelEdits[i]; auto = sp.cat || (label && G.judge(label, m).cat) || auto; } // 고정 카테고리 집기(계산대 연계집기 등)는 그대로
+      faces.push({ i, special: sp, code: sp.name, height: 0, wall: false, label, orig, edited: spEdited, src: spEdited ? "직접 입력" : spKind(sp), auto, cat: overrides[i] ?? auto, mixed: false, check: !!sp.guess, floor: G.floorOf(sp.wb, floors) });
     }
   });
 }
@@ -1462,7 +1465,7 @@ function renderInsp() {
   const fc = faces.find((f) => f.i === selFace);
   if (!fc) { $("insp").innerHTML = '<span class="muted">도면에서 면을 누르면 정보가 여기 나와요.</span>'; return; }
   if (removed.has(fc.i)) { $("insp").innerHTML = `<div><b>${esc(fc.code)}</b> · 면수에서 삭제했어요${fc.special ? ` (${fc.special.n}면)` : ""}</div><button id="unrm" style="margin-top:6px">되돌리기</button>`; return; }
-  $("insp").innerHTML = fc.special ? `<div><b>${esc(fc.code)}</b> · ${esc(spKind(fc.special))} · ${fc.special.n}면</div><div>${fc.special.fromText ? "글씨" : "블록"}: ${esc(fc.special.group === "기타집기" ? fc.label : fc.special.block)}</div>${catSelect(fc)}<button id="rm" style="margin-top:8px">이 집기 삭제 (${fc.special.n}면)</button>` : `<div><b>${esc(fc.code)}</b> · ${fc.wall ? "벽면" : "중앙"} · 높이 ${fc.height.toLocaleString()}mm</div><label class="f" style="margin:4px 0">품목명<input type="text" data-lab="${fc.i}" value="${esc(fc.label || "")}" placeholder="품목명 입력 후 Enter"></label><div>근거: ${esc(why(fc))}</div>${catSelect(fc)}${wallBtns(fc)}<button id="rm" style="margin-top:8px">이 면 삭제</button>`;
+  $("insp").innerHTML = fc.special ? `<div><b>${esc(fc.code)}</b> · ${esc(spKind(fc.special))} · ${fc.special.n}면</div>${fc.special.group === "기타집기" ? `<label class="f" style="margin:4px 0">집기 이름<input type="text" data-lab="${fc.i}" value="${esc(fc.label || "")}" placeholder="이름 입력 후 Enter"></label>${fc.edited ? `<div class="muted">원래 이름: ${esc(fc.orig)}</div>` : ""}` : `<div>${fc.special.fromText ? "글씨" : "블록"}: ${esc(fc.special.block)}</div>`}${catSelect(fc)}<button id="rm" style="margin-top:8px">이 집기 삭제 (${fc.special.n}면)</button>` : `<div><b>${esc(fc.code)}</b> · ${fc.wall ? "벽면" : "중앙"} · 높이 ${fc.height.toLocaleString()}mm</div><label class="f" style="margin:4px 0">품목명<input type="text" data-lab="${fc.i}" value="${esc(fc.label || "")}" placeholder="품목명 입력 후 Enter"></label><div>근거: ${esc(why(fc))}</div>${catSelect(fc)}${wallBtns(fc)}<button id="rm" style="margin-top:8px">이 면 삭제</button>`;
 }
 
 document.addEventListener("change", async (e) => {
@@ -1477,7 +1480,8 @@ document.addEventListener("change", async (e) => {
   } else if (t.matches("input[data-lab]")) {
     // 품목명 직접 입력: re-read the category from the new name for this face (and its gondola)
     const i = +t.dataset.lab, fc = faces[i], v = t.value.trim();
-    if (v === (fc.f.label || "")) delete labelEdits[i]; else labelEdits[i] = v;
+    const base = fc.special ? (fc.orig || "") : (fc.f.label || "");
+    if (v === base || (fc.special && !v)) delete labelEdits[i]; else labelEdits[i] = v;
     delete overrides[i];
     const keep = overrides; classify(); overrides = keep; selFace = i; renderAll();
   } else if (t.matches("input[data-save]")) {
@@ -1648,7 +1652,7 @@ async function exportXlsx() {
   const ws1 = summary(null);
   // 평대·기타집기 sheet: every 평대 / 기타집기 counted, one row each with its 면수 (the old 확인 필요 list is gone)
   const exCat = (sp) => { const f = faces.find((x) => x.special === sp); return (f && f.cat) || "미분류"; };
-  const ex = [["집기", "카테고리", "면수", "구분"]].concat((result.countedSpecials || []).filter((s) => faces.some((f) => f.special === s)).map((s) => [s.name, exCat(s), s.n, spKind(s)]).sort((a, b) => KINDS.indexOf(a[3]) - KINDS.indexOf(b[3]) || a[1].localeCompare(b[1], "ko") || a[0].localeCompare(b[0], "ko")));
+  const ex = [["집기", "카테고리", "면수", "구분"]].concat((result.countedSpecials || []).filter((s) => faces.some((f) => f.special === s)).map((s) => [s.group === "기타집기" ? (faces.find((f) => f.special === s) || {}).label || s.name : s.name, exCat(s), s.n, spKind(s)]).sort((a, b) => KINDS.indexOf(a[3]) - KINDS.indexOf(b[3]) || a[1].localeCompare(b[1], "ko") || a[0].localeCompare(b[0], "ko")));
   const ws3 = XL.utils.aoa_to_sheet(ex);
   ws3["!cols"] = [{ wch: 28 }, { wch: 22 }, { wch: 8 }, { wch: 14 }];
   if (ex.length > 1) ws3["!autofilter"] = { ref: `A1:D${ex.length}` };

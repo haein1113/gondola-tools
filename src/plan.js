@@ -1113,7 +1113,8 @@
     if (opt.debug) console.log("colGrid", colGrid.n, "x", colGrid.x.bay, colGrid.x.lines.map((l) => Math.round(l.v) + "/" + l.n).join(" "), "y", colGrid.y.bay, colGrid.y.lines.map((l) => Math.round(l.v) + "/" + l.n).join(" "));
     // columns on a grid don't need an aisle around them: a run may stop right at a column, as in real layouts
     const colM = new Uint8Array(G.N);
-    if (opt.colAlign !== false && !opt._noColM) for (const c of colGrid.cols) {
+    // 기둥 간격 지키기를 끄면(12-22) 기둥 줄 맞추기와 상관없이 기둥 둘레에 통로 간격을 두지 않아요: 기둥 안만 피해요
+    if ((opt.colAlign !== false || opt.colRules === false) && !opt._noColM) for (const c of colGrid.cols) {
       const i0 = Math.max(0, G.ix(c.x0 - 100)), i1 = Math.min(G.W - 1, G.ix(c.x1 + 100)), j0 = Math.max(0, G.iy(c.y0 - 100)), j1 = Math.min(G.H - 1, G.iy(c.y1 + 100));
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) colM[j * G.W + i] = 1;
     }
@@ -1318,7 +1319,7 @@
       const Aat = (q) => { const i = G.ix(q.x), j = G.iy(q.y); return i >= 0 && j >= 0 && i < G.W && j < G.H && A[j * G.W + i] === 1; };
       const e0 = alongX ? entrance.x : entrance.y;
       const headN = Math.max(3, Math.min(opt.maxUnits - 1, opt.headUnits === "auto" || opt.headUnits == null ? opt.maxUnits - 1 : opt.headUnits | 0));
-      const headLen = GE_D + headN * 900 + POST;
+      let headLen = GE_D + headN * 900 + POST;
       // far end: the end of the last stretch along the axis where a whole run width is free and long enough
       // a column standing on the 주동선 line doesn't end the band: its columns slide past it
       const colAt = (q) => { const i = G.ix(q.x), j = G.iy(q.y); return i >= 0 && j >= 0 && i < G.W && j < G.H && colM[j * G.W + i] === 1; };
@@ -1357,6 +1358,19 @@
       if (opt.debug) console.log("farA", farA, e0, headLen);
       if (opt.head !== false && farA != null && Math.abs(farA - e0) > headLen + 6000) {
         headStart = farA - dir * headLen;
+        // 12-22 (스퀘어원): 기둥이 띠 앞줄에 걸려 있으면 띠 곤돌라가 기둥 자리를 건너뛰어 덩어리가 줄어요.
+        // 띠 앞줄을 기둥 뒤로 물려서(띠가 3칸 이상 남을 때) 그린 주동선처럼 띠 전체에 고르게 세워요.
+        {
+          const hit = colGrid.cols.filter((cc) => {
+            const [a0, a1] = alongX ? [cc.x0, cc.x1] : [cc.y0, cc.y1];
+            return Math.max(cc.x1 - cc.x0, cc.y1 - cc.y0) <= 1500 && a1 > Math.min(headStart, headStart + dir * 900) && a0 < Math.max(headStart, headStart + dir * 900);
+          });
+          if (hit.length >= 2) {
+            const edge = dir > 0 ? Math.max(...hit.map((cc) => alongX ? cc.x1 : cc.y1)) : Math.min(...hit.map((cc) => alongX ? cc.x0 : cc.y0));
+            const st2 = edge + dir * 20;
+            if (Math.abs(farA - st2) >= GE_D + 3 * 900 + POST) { headStart = st2; }
+          }
+        }
         spine.head = { start: headStart, end: farA, dir, n: headN, len: headLen };
       }
       const along = (i, j) => (alongX ? G.cx(i) : G.cy(j)), across = (i, j) => (alongX ? G.cy(j) : G.cx(i));
@@ -2986,6 +3000,43 @@
     };
     const joinedAcross = (a2, b2) => { if (a2.st > b2.st) [a2, b2] = [b2, a2];
       return !!joinCol(a2, b2) && !a2.geE && !b2.geS && !a2.loneGE && !b2.loneGE && nU(a2) + nU(b2) <= opt.maxUnits; };
+    // ---- 기둥에 끝이 붙은 줄: 기둥 너머에 자리가 남으면 이어서 세워요 (user 12-22, 원주단계2호점) ----
+    // 기둥 반대편이 비어 있고, 합쳐도 한 줄 최대 칸수(엔드 포함)를 넘지 않으면 기둥에 딱 붙여 곤돌라를 더 세워요.
+    // 끝에는 엔드(GE)를 붙이되, 가로 통로(최소 cross)가 모자라면 엔드 없이 곤돌라만 세워요.
+    if (bestC && bestC.rs.length && joinCols.length && opt.colFill !== false) {
+      const rs = bestC.rs, M = relaxOn ? getAlo() : A;
+      const R = (r2) => { const u0 = r2.st, u1 = r2.st + r2.runLen, v0 = r2.v, v1 = r2.v + CEN_D; return r2.hz ? [u0, v0, u1, v1] : [v0, u0, v1, u1]; };
+      let filled = 0, bare = 0;
+      for (const c of joinCols) for (const pc of rs.slice()) {
+        if (pc.dead || pc.band || pc.slant || pc.loneGE || pc.colFill) continue;
+        const hz = pc.hz, [p0, p1] = hz ? [c.x0, c.x1] : [c.y0, c.y1], [w0, w1] = hz ? [c.y0, c.y1] : [c.x0, c.x1];
+        if (Math.min(w1, pc.v + CEN_D) - Math.max(w0, pc.v) <= 100) continue;
+        const e = pc.st + pc.runLen;
+        let dir = 0;
+        if (Math.abs(p0 - e) <= 60 && !pc.geE) dir = 1; else if (Math.abs(pc.st - p1) <= 60 && !pc.geS) dir = -1; else continue;
+        const base0 = dir > 0 ? p1 : p0, v = pc.v;
+        // runs in this lane or close beside it (closer than one aisle): the new piece keeps a cross aisle to them
+        const near = (o) => o !== pc && !o.dead && o.hz === hz && Math.abs(o.v - v) < CEN_D + opt.aisle - 1;
+        if (rs.some((o) => near(o) && Math.abs(o.v - v) < 30 && (dir > 0 ? o.st >= base0 - 60 && o.st <= base0 + 300 : o.st + o.runLen <= base0 + 60 && o.st + o.runLen >= base0 - 300))) continue;
+        const room = opt.maxUnits - nU(pc); if (room < 1) continue;
+        const cellOk = (u) => { for (let w = v + 25; w < v + CEN_D; w += 50) { const x = hz ? u : w, y = hz ? w : u, i = G.ix(x), j = G.iy(y);
+          if (i < 0 || j < 0 || i >= G.W || j >= G.H) return false; const k = j * G.W + i; if (!(M[k] || colM[k])) return false; if (inAnyCol(x, y)) return false; } return true; };
+        let gridL = 0; for (let t = 25; t < 8000; t += 50) { if (!cellOk(base0 + dir * t)) break; gridL = t + 25; }
+        let runL = Infinity; for (const o of rs) if (near(o)) { const d = dir > 0 ? o.st - base0 : base0 - (o.st + o.runLen); if (d > -20) runL = Math.min(runL, d - opt.cross); }
+        const usable = Math.min(gridL, runL);
+        let mods = null, ge = false;
+        if (room >= 2 && usable >= GE_D + POST + 600) { mods = fillCenter(usable - GE_D - POST, room - 1); ge = !!(mods && mods.length); }
+        if (!ge && usable >= POST + 600) mods = fillCenter(usable - POST, room);
+        if (!mods || !mods.length) continue;
+        const runLen = mods.reduce((x, y) => x + y, 0) + POST + (ge ? GE_D : 0);
+        const st = dir > 0 ? base0 : base0 - runLen;
+        const r = hz ? [st, v - opt.aisle + 1, st + runLen, v + CEN_D + opt.aisle - 1] : [v - opt.aisle + 1, st, v + CEN_D + opt.aisle - 1, st + runLen];
+        if (rs.some((o) => o !== pc && !o.dead && (() => { const q = R(o); return r[0] < q[2] && q[0] < r[2] && r[1] < q[3] && q[1] < r[3]; })())) continue;
+        rs.push(Object.assign({}, pc, { st, runLen, mods, geS: ge && dir < 0, geE: ge && dir > 0, useGE: ge, byColumn: true, colFill: true }));
+        filled++; if (!ge) bare++;
+      }
+      if (filled) notes.push(`끝이 기둥에 붙은 줄 ${filled}곳은 기둥 너머 남는 자리에 곤돌라를 이어 세웠어요(합쳐서 한 줄 최대 ${opt.maxUnits}칸 이내${bare ? `, 가로 통로 ${opt.cross} 확보가 안 되는 ${bare}곳은 엔드 없이` : ""}).`);
+    }
     // ---- final: a column never has runs against it on both sides of one line (user 12-18: '기둥을 사이에 두고 두 덩어리가
     // 이어지는 경우는 없다'). The side that sticks out past the rows next to it (into the cross aisle) goes back to their
     // end line with its GE; with no rows next to it, the shorter side goes back until the aisle (가로 통로) is open ----
