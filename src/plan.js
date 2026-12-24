@@ -555,7 +555,7 @@
     opt.aisle = Math.min(MAXG, Math.max(900, opt.aisle)); opt.wallAuto = false; // 벽면~아일랜드·곤돌라 사이는 입력한 범위 안에서만 (user 12-18) // 곤돌라 사이 may go down to 900 opt.cross = clampG(opt.cross); opt.perim = clampG(opt.perim);
     // each aisle is a range: the low end packs the floor, the high end is how far it may open up
     opt.aisleMax = Math.max(opt.aisle, clampG(opt.aisleMax || opt.aisle)); opt.perimMax = Math.max(opt.perim, clampG(opt.perimMax || opt.perim)); opt.crossMax = Math.max(opt.cross, clampG(opt.crossMax || opt.cross));
-    if (opt.main) opt.main = Math.min(1600, Math.max(1200, opt.main)); // 주동선 1200~1600
+    if (opt.main) opt.main = Math.min(2000, Math.max(1500, opt.main)); // 주동선 1500~2000
     let GE_W = opt.geSize === 7 ? 725 : 925, GE_N = opt.geSize === 7 ? 7 : 9;
     let g = opt.grid;
     let segs = opt.segs || extract(dxf);
@@ -3044,21 +3044,27 @@
         const base0 = dir > 0 ? p1 : p0, v = pc.v;
         // runs in this lane or close beside it (closer than one aisle): the new piece keeps a cross aisle to them
         const near = (o) => o !== pc && !o.dead && o.hz === hz && Math.abs(o.v - v) < CEN_D + opt.aisle - 1;
-        if (rs.some((o) => near(o) && Math.abs(o.v - v) < 30 && (dir > 0 ? o.st >= base0 - 60 && o.st <= base0 + 300 : o.st + o.runLen <= base0 + 60 && o.st + o.runLen >= base0 - 300))) continue;
+        // 기둥 반대편에 엔드만 붙여 둔 곳(기둥 예시)은 그 자리에 곤돌라를 이어 세워요 (12-23, 2001)
+        const backG = rs.filter((o) => o.loneGE && !o.dead && o.hz === hz && Math.abs(o.v - v) < 30 && (dir > 0 ? o.st >= base0 - 60 && o.st <= base0 + 300 : o.st + o.runLen <= base0 + 60 && o.st + o.runLen >= base0 - 300));
+        if (rs.some((o) => !backG.includes(o) && near(o) && Math.abs(o.v - v) < 30 && (dir > 0 ? o.st >= base0 - 60 && o.st <= base0 + 300 : o.st + o.runLen <= base0 + 60 && o.st + o.runLen >= base0 - 300))) continue;
         const room = opt.maxUnits - nU(pc); if (room < 1) continue;
         const cellOk = (u) => { for (let w = v + 25; w < v + CEN_D; w += 50) { const x = hz ? u : w, y = hz ? w : u, i = G.ix(x), j = G.iy(y);
           if (i < 0 || j < 0 || i >= G.W || j >= G.H) return false; const k = j * G.W + i; if (!(M[k] || colM[k])) return false; if (inAnyCol(x, y)) return false; } return true; };
         let gridL = 0; for (let t = 25; t < 8000; t += 50) { if (!cellOk(base0 + dir * t)) break; gridL = t + 25; }
-        let runL = Infinity; for (const o of rs) if (near(o)) { const d = dir > 0 ? o.st - base0 : base0 - (o.st + o.runLen); if (d > -20) runL = Math.min(runL, d - opt.cross); }
+        let runL = Infinity; for (const o of rs) if (near(o) && !backG.includes(o)) { const d = dir > 0 ? o.st - base0 : base0 - (o.st + o.runLen); if (d > -20) runL = Math.min(runL, d - opt.cross); }
         const usable = Math.min(gridL, runL);
         let mods = null, ge = false;
-        if (room >= 2 && usable >= GE_D + POST + 600) { mods = fillCenter(usable - GE_D - POST, room - 1); ge = !!(mods && mods.length); }
+        // 옆 줄들이 그쪽 끝에 엔드가 없으면(뒤가 벽면 등) 이어 세운 조각도 엔드 없이 (user 12-23)
+        const sideNb = rs.filter((o) => o !== pc && !o.dead && !o.loneGE && o.hz === hz && Math.abs(o.v - v) >= CEN_D + opt.aisle - 80 && Math.abs(o.v - v) <= CEN_D + opt.aisleMax + 400 && o.st < Math.max(base0, base0 + dir * 1500) && o.st + o.runLen > Math.min(base0, base0 + dir * 1500));
+        const noGE = sideNb.length > 0 && sideNb.every((o) => !(dir > 0 ? o.geE : o.geS));
+        if (!noGE && room >= 2 && usable >= GE_D + POST + 600) { mods = fillCenter(usable - GE_D - POST, room - 1); ge = !!(mods && mods.length); }
         if (!ge && usable >= POST + 600) mods = fillCenter(usable - POST, room);
         if (!mods || !mods.length) continue;
         const runLen = mods.reduce((x, y) => x + y, 0) + POST + (ge ? GE_D : 0);
         const st = dir > 0 ? base0 : base0 - runLen;
         const r = hz ? [st, v - opt.aisle + 1, st + runLen, v + CEN_D + opt.aisle - 1] : [v - opt.aisle + 1, st, v + CEN_D + opt.aisle - 1, st + runLen];
-        if (rs.some((o) => o !== pc && !o.dead && (() => { const q = R(o); return r[0] < q[2] && q[0] < r[2] && r[1] < q[3] && q[1] < r[3]; })())) continue;
+        if (rs.some((o) => o !== pc && !o.dead && !backG.includes(o) && (() => { const q = R(o); return r[0] < q[2] && q[0] < r[2] && r[1] < q[3] && q[1] < r[3]; })())) continue;
+        backG.forEach((o) => { const ix = rs.indexOf(o); if (ix >= 0) rs.splice(ix, 1); });
         rs.push(Object.assign({}, pc, { st, runLen, mods, geS: ge && dir < 0, geE: ge && dir > 0, useGE: ge, byColumn: true, colFill: true }));
         filled++; if (!ge) bare++;
       }
@@ -3120,7 +3126,7 @@
           else { const m = r2.mods.pop(); r2.runLen -= m; }
           cut++;
         }
-        if (!r2.dead && r2.mods.length < 2 && !r2.loneGE && !r2.band) r2.dead = true;
+        if (!r2.dead && r2.mods.length < 2 && !r2.loneGE && !r2.band && !(r2.colFill && r2.mods.length)) r2.dead = true; // 기둥 너머 이어 세운 조각은 1칸도 둠
       }
       if (cut) { bestC.rs = bestC.rs.filter((r2) => !r2.dead); notes.push(`기둥과 겹치던 곤돌라는 겹치지 않게 그쪽 끝을 줄였어요.`); }
     }

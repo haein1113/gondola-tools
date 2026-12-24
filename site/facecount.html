@@ -32,6 +32,7 @@ input:focus-visible,select:focus-visible,button:focus-visible,summary:focus-visi
 button{font:inherit;font-weight:500;min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--ink);background:var(--paper);color:var(--ink);cursor:pointer}
 button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
 button:disabled{opacity:.45;cursor:default}
+button.sm{min-height:32px;padding:0 10px;font-size:13px;white-space:nowrap}
 .status{font-size:14px;color:var(--mute);min-height:1.5em}
 .status.err{color:var(--acc)}
 .sheet{background:var(--paper);border:1px solid var(--line);border-radius:10px;display:grid;grid-template-columns:minmax(0,1fr) 300px 260px;overflow:hidden}
@@ -131,10 +132,11 @@ tr.pick{cursor:pointer}tr.pick:hover td{background:var(--hover,rgba(0,0,0,.04))}
     </div>
     <div class="card">
       <h2>확인 필요</h2>
-      <p class="muted" style="margin-bottom:8px">품목명이 없어 옆 칸·붙은 집기를 따라 정했거나, 한 칸에 여러 카테고리 품목이 적힌 면이에요. 바꾸면 바로 반영돼요.</p>
+      <p class="muted" style="margin-bottom:8px">품목명이 없어 옆 칸·붙은 집기를 따라 정했거나, 한 칸에 여러 카테고리 품목이 적힌 면이에요. 바꾸면 바로 반영돼요. 자동 분류가 맞으면 '확인 완료'를 눌러요(이 도면에만 적용).</p>
+      <div id="okAllWrap" class="hidden" style="margin-bottom:8px"><button type="button" class="sm" id="okAll">분류된 면 모두 확인 완료</button></div>
       <div class="scroll"><table class="stack" id="chk"><thead><tr><th>집기</th><th>품목명</th><th>근거</th><th>카테고리</th></tr></thead><tbody><tr><td colspan="4" class="muted">아직 도면이 없어요.</td></tr></tbody></table></div>
       <details id="doneWrap" class="hidden" style="margin-top:12px"><summary style="font-size:15px;min-height:36px">확인 완료 <span id="doneN">0</span>면</summary>
-        <p class="muted" style="margin:4px 0 8px">'이 품목명은 앞으로도'를 체크했거나 카테고리를 직접 고른 면이에요. 체크를 풀면 다시 확인 필요로 돌아가요.</p>
+        <p class="muted" style="margin:4px 0 8px">'이 품목명은 앞으로도'를 체크했거나, 카테고리를 직접 골랐거나, '확인 완료'를 누른 면이에요. 체크를 풀거나 '다시 확인 필요로'를 누르면 돌아가요.</p>
         <div class="scroll"><table class="stack" id="chkDone"><thead><tr><th>집기</th><th>품목명</th><th>근거</th><th>카테고리</th></tr></thead><tbody></tbody></table></div>
       </details>
     </div>
@@ -1399,11 +1401,12 @@ const why = (fc) => fc.special ? (fc.special.guess ? "블록 없음 · " + fc.sp
 
 function renderChk() {
   const faces = V();
-  const row = (fc) => `<tr data-i="${fc.i}" class="pick${selFace === fc.i ? " on" : ""}" title="누르면 도면에서 이 면을 보여줘요"><td style="white-space:nowrap">${esc(fc.code)}${fc.special && fc.special.n > 1 ? ` <span class="muted">(${fc.special.n}면)</span>` : ""}</td><td>${fc.special ? esc(fc.label || "-") : `<input type="text" data-lab="${fc.i}" value="${esc(fc.label || "")}" placeholder="품목명 입력" style="width:100%;min-width:120px">`}</td><td><span class="tag${fc.auto ? "" : " w"}">${esc(why(fc))}</span></td><td>${catSelect(fc)}${fc.label && fc.label !== "시즌" ? `<label class="muted" style="display:flex;gap:6px;align-items:center;margin-top:4px"><input type="checkbox" data-save="${fc.i}"${(() => { const s = exact(fc.label); return s && s.c === fc.cat ? " checked" : ""; })()}>이 품목명은 앞으로도</label>` : ""}</td></tr>`;
+  const row = (fc) => `<tr data-i="${fc.i}" class="pick${selFace === fc.i ? " on" : ""}" title="누르면 도면에서 이 면을 보여줘요"><td style="white-space:nowrap">${esc(fc.code)}${fc.special && fc.special.n > 1 ? ` <span class="muted">(${fc.special.n}면)</span>` : ""}</td><td>${fc.special ? esc(fc.label || "-") : `<input type="text" data-lab="${fc.i}" value="${esc(fc.label || "")}" placeholder="품목명 입력" style="width:100%;min-width:120px">`}</td><td><span class="tag${fc.auto ? "" : " w"}">${esc(why(fc))}</span></td><td>${catSelect(fc)}${fc.label && fc.label !== "시즌" ? `<label class="muted" style="display:flex;gap:6px;align-items:center;margin-top:4px"><input type="checkbox" data-save="${fc.i}"${(() => { const s = exact(fc.label); return s && s.c === fc.cat ? " checked" : ""; })()}>이 품목명은 앞으로도</label>` : ""}${isPending(fc) && fc.cat ? `<button type="button" class="sm" data-ok="${fc.i}" style="margin-top:4px">확인 완료</button>` : (overrides[fc.i] !== undefined && !(exact(fc.label) && exact(fc.label).c === fc.cat)) ? `<button type="button" class="sm" data-unok="${fc.i}" style="margin-top:4px">다시 확인 필요로</button>` : ""}</td></tr>`;
   // 평대·기타집기는 집기 하나에 한 줄 (6면짜리 반려 평대도 1줄) — 12-21
   const one = (fs) => { const seen = new Set(); return fs.filter((f) => !f.special || (seen.has(f.special) ? false : (seen.add(f.special), true))); };
   const list = one(faces.filter(isPending)), done = one(faces.filter(isDone));
   $("chk").tBodies[0].innerHTML = list.length ? list.map(row).join("") : `<tr><td colspan="4" class="muted">${done.length ? "모두 확인했어요." : "확인할 면이 없어요."}</td></tr>`;
+  $("okAllWrap").classList.toggle("hidden", !list.some((f) => f.cat));
   $("doneN").textContent = done.length;
   $("doneWrap").classList.toggle("hidden", !done.length);
   $("chkDone").tBodies[0].innerHTML = done.map(row).join("");
@@ -1418,6 +1421,16 @@ $("insp").addEventListener("click", (e) => {
   group.forEach((f) => (b.id === "rm" ? removed.add(f.i) : removed.delete(f.i)));
   renderAll();
 });
+// 확인 완료: 자동 분류가 맞으면 이 도면에서만 그 카테고리로 고정 (매핑표에는 안 남겨요) — 12-23
+const okFace = (fc) => { const g = fc.special ? faces.filter((f) => f.special === fc.special) : [fc]; g.forEach((f) => { overrides[f.i] = fc.cat || ""; }); };
+for (const id of ["chk", "chkDone"]) $(id).addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-ok], button[data-unok]"); if (!b) return;
+  const i = +(b.dataset.ok ?? b.dataset.unok), fc = faces.find((f) => f.i === i); if (!fc) return;
+  if (b.dataset.ok !== undefined) okFace(fc);
+  else { const g = fc.special ? faces.filter((f) => f.special === fc.special) : [fc]; g.forEach((f) => { delete overrides[f.i]; }); const keep = overrides; classify(); overrides = keep; }
+  renderAll();
+});
+$("okAll").addEventListener("click", () => { V().filter((f) => isPending(f) && f.cat).forEach(okFace); renderAll(); });
 // 확인 필요 row → show that face on the plan (switching floor if needed)
 let pickView = null;
 function clearPick() { selFace = null; planView = pickView; pickView = null; renderPlan(); renderInsp(); renderChk(); }

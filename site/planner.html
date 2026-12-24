@@ -146,7 +146,7 @@ ul.rules{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
           <label class="f">중앙 높이<select id="oCenH"><option value="13">1300</option><option value="14">1400</option><option value="15" selected>1500</option><option value="16">1600</option><option value="17">1700</option></select></label><label class="f">벽면집기 옆 중앙 높이<select id="oHighH"><option value="13">1300</option><option value="14">1400</option><option value="15">1500</option><option value="16">1600</option><option value="17" selected>1700</option></select></label>
         </div></div>
         <div class="og"><h3>주동선</h3><div class="opts">
-          <label class="f">주동선 폭 (1200~1600)<input type="number" id="oMain" value="1500" min="1200" max="1600" step="10"></label>
+          <label class="f">주동선 폭 (1500~2000)<input type="number" id="oMain" value="1500" min="1500" max="2000" step="10"></label>
           <label class="f">주동선 개수<select id="oMains"><option value="auto" selected>자동 (500평↑ 2개, 900평↑ 3개)</option><option value="1">1개</option><option value="2">2개</option><option value="3">3개</option><option value="4">4개</option></select></label>
           <label class="f">추가 주동선 방향<select id="oMainsDir"><option value="par" selected>첫 주동선과 나란히</option><option value="cross">첫 주동선과 교차</option></select></label>
           <label class="f">주동선 방향<select id="oMainAxis"><option value="auto">입구 기준 자동</option><option value="y">세로</option><option value="x">가로</option></select></label>
@@ -744,7 +744,7 @@ window.GFC_STANDALONE=true;
     opt.aisle = Math.min(MAXG, Math.max(900, opt.aisle)); opt.wallAuto = false; // 벽면~아일랜드·곤돌라 사이는 입력한 범위 안에서만 (user 12-18) // 곤돌라 사이 may go down to 900 opt.cross = clampG(opt.cross); opt.perim = clampG(opt.perim);
     // each aisle is a range: the low end packs the floor, the high end is how far it may open up
     opt.aisleMax = Math.max(opt.aisle, clampG(opt.aisleMax || opt.aisle)); opt.perimMax = Math.max(opt.perim, clampG(opt.perimMax || opt.perim)); opt.crossMax = Math.max(opt.cross, clampG(opt.crossMax || opt.cross));
-    if (opt.main) opt.main = Math.min(1600, Math.max(1200, opt.main)); // 주동선 1200~1600
+    if (opt.main) opt.main = Math.min(2000, Math.max(1500, opt.main)); // 주동선 1500~2000
     let GE_W = opt.geSize === 7 ? 725 : 925, GE_N = opt.geSize === 7 ? 7 : 9;
     let g = opt.grid;
     let segs = opt.segs || extract(dxf);
@@ -3233,21 +3233,27 @@ window.GFC_STANDALONE=true;
         const base0 = dir > 0 ? p1 : p0, v = pc.v;
         // runs in this lane or close beside it (closer than one aisle): the new piece keeps a cross aisle to them
         const near = (o) => o !== pc && !o.dead && o.hz === hz && Math.abs(o.v - v) < CEN_D + opt.aisle - 1;
-        if (rs.some((o) => near(o) && Math.abs(o.v - v) < 30 && (dir > 0 ? o.st >= base0 - 60 && o.st <= base0 + 300 : o.st + o.runLen <= base0 + 60 && o.st + o.runLen >= base0 - 300))) continue;
+        // 기둥 반대편에 엔드만 붙여 둔 곳(기둥 예시)은 그 자리에 곤돌라를 이어 세워요 (12-23, 2001)
+        const backG = rs.filter((o) => o.loneGE && !o.dead && o.hz === hz && Math.abs(o.v - v) < 30 && (dir > 0 ? o.st >= base0 - 60 && o.st <= base0 + 300 : o.st + o.runLen <= base0 + 60 && o.st + o.runLen >= base0 - 300));
+        if (rs.some((o) => !backG.includes(o) && near(o) && Math.abs(o.v - v) < 30 && (dir > 0 ? o.st >= base0 - 60 && o.st <= base0 + 300 : o.st + o.runLen <= base0 + 60 && o.st + o.runLen >= base0 - 300))) continue;
         const room = opt.maxUnits - nU(pc); if (room < 1) continue;
         const cellOk = (u) => { for (let w = v + 25; w < v + CEN_D; w += 50) { const x = hz ? u : w, y = hz ? w : u, i = G.ix(x), j = G.iy(y);
           if (i < 0 || j < 0 || i >= G.W || j >= G.H) return false; const k = j * G.W + i; if (!(M[k] || colM[k])) return false; if (inAnyCol(x, y)) return false; } return true; };
         let gridL = 0; for (let t = 25; t < 8000; t += 50) { if (!cellOk(base0 + dir * t)) break; gridL = t + 25; }
-        let runL = Infinity; for (const o of rs) if (near(o)) { const d = dir > 0 ? o.st - base0 : base0 - (o.st + o.runLen); if (d > -20) runL = Math.min(runL, d - opt.cross); }
+        let runL = Infinity; for (const o of rs) if (near(o) && !backG.includes(o)) { const d = dir > 0 ? o.st - base0 : base0 - (o.st + o.runLen); if (d > -20) runL = Math.min(runL, d - opt.cross); }
         const usable = Math.min(gridL, runL);
         let mods = null, ge = false;
-        if (room >= 2 && usable >= GE_D + POST + 600) { mods = fillCenter(usable - GE_D - POST, room - 1); ge = !!(mods && mods.length); }
+        // 옆 줄들이 그쪽 끝에 엔드가 없으면(뒤가 벽면 등) 이어 세운 조각도 엔드 없이 (user 12-23)
+        const sideNb = rs.filter((o) => o !== pc && !o.dead && !o.loneGE && o.hz === hz && Math.abs(o.v - v) >= CEN_D + opt.aisle - 80 && Math.abs(o.v - v) <= CEN_D + opt.aisleMax + 400 && o.st < Math.max(base0, base0 + dir * 1500) && o.st + o.runLen > Math.min(base0, base0 + dir * 1500));
+        const noGE = sideNb.length > 0 && sideNb.every((o) => !(dir > 0 ? o.geE : o.geS));
+        if (!noGE && room >= 2 && usable >= GE_D + POST + 600) { mods = fillCenter(usable - GE_D - POST, room - 1); ge = !!(mods && mods.length); }
         if (!ge && usable >= POST + 600) mods = fillCenter(usable - POST, room);
         if (!mods || !mods.length) continue;
         const runLen = mods.reduce((x, y) => x + y, 0) + POST + (ge ? GE_D : 0);
         const st = dir > 0 ? base0 : base0 - runLen;
         const r = hz ? [st, v - opt.aisle + 1, st + runLen, v + CEN_D + opt.aisle - 1] : [v - opt.aisle + 1, st, v + CEN_D + opt.aisle - 1, st + runLen];
-        if (rs.some((o) => o !== pc && !o.dead && (() => { const q = R(o); return r[0] < q[2] && q[0] < r[2] && r[1] < q[3] && q[1] < r[3]; })())) continue;
+        if (rs.some((o) => o !== pc && !o.dead && !backG.includes(o) && (() => { const q = R(o); return r[0] < q[2] && q[0] < r[2] && r[1] < q[3] && q[1] < r[3]; })())) continue;
+        backG.forEach((o) => { const ix = rs.indexOf(o); if (ix >= 0) rs.splice(ix, 1); });
         rs.push(Object.assign({}, pc, { st, runLen, mods, geS: ge && dir < 0, geE: ge && dir > 0, useGE: ge, byColumn: true, colFill: true }));
         filled++; if (!ge) bare++;
       }
@@ -3309,7 +3315,7 @@ window.GFC_STANDALONE=true;
           else { const m = r2.mods.pop(); r2.runLen -= m; }
           cut++;
         }
-        if (!r2.dead && r2.mods.length < 2 && !r2.loneGE && !r2.band) r2.dead = true;
+        if (!r2.dead && r2.mods.length < 2 && !r2.loneGE && !r2.band && !(r2.colFill && r2.mods.length)) r2.dead = true; // 기둥 너머 이어 세운 조각은 1칸도 둠
       }
       if (cut) { bestC.rs = bestC.rs.filter((r2) => !r2.dead); notes.push(`기둥과 겹치던 곤돌라는 겹치지 않게 그쪽 끝을 줄였어요.`); }
     }
@@ -4124,7 +4130,7 @@ function opts() {
     maxUnits: Math.max(2, Math.min(15, Math.round(num("oMax", 6)))), orient: $("oOrient").value,
     kiosks: $("oKiosk").value === "auto" ? "auto" : +$("oKiosk").value, ge: true, /* 12-21: 중앙 끝 GE 엔드 항상 */ geSize: "auto", wideOnly: $("oWide").checked ? true : undefined, /* 12-21: GE 엔드 폭 설정 → 전체 900 곤돌라만 사용 */ colAlign: $("oCol").checked, colRules: $("oColRule").checked, slantPrefer: true, /* 12-21: 비스듬한 벽 사이는 벽 따라 세우기 항상 */ checkout: $("oCo").checked,
     entrance: entranceOverride, floorPoint: floorOverride, mainPoint: mainOverride, mains: $("oMains").value === "auto" ? "auto" : +$("oMains").value, mainsDir: $("oMainsDir").value, mainPoints: extraMains.length ? extraMains : null, paths: paths.length ? paths.map((p) => ({ pts: p.pts, band: p.band })) : null,
-    main: Math.min(1600, Math.max(1200, num("oMain", 1500))), maxGap: maxGap(), entranceClear: Math.max(0, Math.min(5000, num("oEntClear", 2500))), attach: true, /* 12-21: 벽 쪽 끝은 엔드 없이 항상 */ mainH: 0, /* 12-21: 주동선 옆 높이 규칙 삭제 */ mainAxis: $("oMainAxis").value,
+    main: Math.min(2000, Math.max(1500, num("oMain", 1500))), maxGap: maxGap(), entranceClear: Math.max(0, Math.min(5000, num("oEntClear", 2500))), attach: true, /* 12-21: 벽 쪽 끝은 엔드 없이 항상 */ mainH: 0, /* 12-21: 주동선 옆 높이 규칙 삭제 */ mainAxis: $("oMainAxis").value,
     pos: Math.max(0, Math.min(4, Math.round(+$("oPos").value || 0))),
     useEntrance: $("oEnt").checked,
   };
@@ -4639,7 +4645,7 @@ function bandDefault(k) { const p = paths[k]; return p.band != null ? p.band : k
 function drawOverlay() {
   if (!svg) return;
   svg.querySelector("#ov")?.remove();
-  const w = Math.min(1600, Math.max(1200, +$("oMain").value || 1500));
+  const w = Math.min(2000, Math.max(1500, +$("oMain").value || 1500));
   const line = (pts) => pts.map((v, i) => `${i ? "L" : "M"}${v.x} ${-v.y}`).join("");
   const sw = (view ? view.w : 30000) / 400;
   let g = `<g id="ov" pointer-events="none">`;
