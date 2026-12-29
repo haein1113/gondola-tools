@@ -152,8 +152,8 @@ ul.rules{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
           <label class="f">주동선 방향<select id="oMainAxis"><option value="auto">입구 기준 자동</option><option value="y">세로</option><option value="x">가로</option></select></label>
         </div></div>
         <div class="og"><h3>간격 (최소~최대)</h3><div class="opts wide">
-          <label class="f">곤돌라 사이 (최소~최대)<span class="rng"><input type="number" id="oAisle" value="950" min="900" max="1600" step="50"><i>~</i><input type="number" id="oAisleMax" value="1200" min="1000" max="1600" step="50"></span></label>
-          <label class="f">벽면~아일랜드 (최소~최대)<span class="rng"><input type="number" id="oPerim" value="1100" min="1000" max="1600" step="50"><i>~</i><input type="number" id="oPerimMax" value="1300" min="1000" max="1600" step="50"></span></label>
+          <label class="f">곤돌라 사이 (최소~최대)<span class="rng"><input type="number" id="oAisle" value="950" min="900" max="1600" step="50"><i>~</i><input type="number" id="oAisleMax" value="1300" min="1000" max="1600" step="50"></span></label>
+          <label class="f">벽면~아일랜드 (최소~최대)<span class="rng"><input type="number" id="oPerim" value="1000" min="1000" max="1600" step="50"><i>~</i><input type="number" id="oPerimMax" value="1500" min="1000" max="1600" step="50"></span></label>
           <label class="f">줄 끊는 통로 (최소~최대)<span class="rng"><input type="number" id="oCross" value="1200" min="1000" max="1600" step="50"><i>~</i><input type="number" id="oCrossMax" value="1500" min="1000" max="1600" step="50"></span></label>
         </div></div>
         <div class="og"><h3>기타</h3><div class="opts">
@@ -259,8 +259,8 @@ function opts() {
   return {
     segs: baseSegs, layerKind: lk,
     wallH: +$("oWallH").value, centerH: +$("oCenH").value, highH: +$("oHighH").value,
-    aisle: num("oAisle", 1050), perim: num("oPerim", 1100), cross: num("oCross", 1200),
-    aisleMax: num("oAisleMax", 1200), perimMax: num("oPerimMax", 1300), crossMax: num("oCrossMax", 1500),
+    aisle: num("oAisle", 950), perim: num("oPerim", 1000), cross: num("oCross", 1200),
+    aisleMax: num("oAisleMax", 1300), perimMax: num("oPerimMax", 1500), crossMax: num("oCrossMax", 1500),
     maxUnits: Math.max(2, Math.min(15, Math.round(num("oMax", 6)))), orient: $("oOrient").value,
     kiosks: $("oKiosk").value === "auto" ? "auto" : +$("oKiosk").value, ge: true, /* 12-21: 중앙 끝 GE 엔드 항상 */ geSize: "auto", wideOnly: $("oWide").checked ? true : undefined, /* 12-21: GE 엔드 폭 설정 → 전체 900 곤돌라만 사용 */ colAlign: $("oCol").checked, colRules: $("oColRule").checked, slantPrefer: true, /* 12-21: 비스듬한 벽 사이는 벽 따라 세우기 항상 */ checkout: $("oCo").checked,
     entrance: entranceOverride, floorPoint: floorOverride, mainPoint: mainOverride, mains: $("oMains").value === "auto" ? "auto" : +$("oMains").value, mainsDir: $("oMainsDir").value, mainPoints: extraMains.length ? extraMains : null, paths: paths.length ? paths.map((p) => ({ pts: p.pts, band: p.band })) : null,

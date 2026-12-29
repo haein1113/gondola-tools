@@ -4,8 +4,8 @@
   const DEF = {
     grid: 50,
     wallH: 26, centerH: 15, highH: 17,
-    aisle: 950, aisleMax: 1200,   // between center runs: packed at the low end, spread up to the high end
-    perim: 1100, perimMax: 1300,   // wall (gondola front) to island
+    aisle: 950, aisleMax: 1300,   // between center runs: packed at the low end, spread up to the high end
+    perim: 1000, perimMax: 1500,   // wall (gondola front) to island
     cross: 1200, crossMax: 1500,   // cross aisle between runs in one row
     colInRun: true,     // a column may stand inside a run of gondolas (the run stops flush on each side)
     spread: true,       // spread rows and stretch run ends so no aisle is left wider than its range
@@ -1136,6 +1136,19 @@
     const dB = edt(G, B);
     const A = new Uint8Array(G.N); const pr = opt.perim / g;
     for (let i = 0; i < G.N; i++) A[i] = dB[i] >= pr && !colM[i] ? 1 : 0;
+    // 벽면 곤돌라와의 간격은 격자 칸이 아니라 실제 모서리로 재요 (user 12-29 부천: 최소 1100인데 칸 오차로 957).
+    // 칸(곤돌라가 놓이는 단위) 어느 한 점이라도 벽면 곤돌라에서 최소값보다 가까우면 쓰지 않아요
+    for (const u of units) {
+      if (u.kind !== "wall") continue;
+      const xs = u.pts.map((q) => q.x), ys = u.pts.map((q) => q.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      const R = opt.perim;
+      for (let j = Math.max(0, G.iy(y0 - R)); j <= Math.min(G.H - 1, G.iy(y1 + R)); j++) for (let i = Math.max(0, G.ix(x0 - R)); i <= Math.min(G.W - 1, G.ix(x1 + R)); i++) {
+        const k = j * G.W + i; if (!A[k]) continue;
+        const cx = G.cx(i), cy = G.cy(j);
+        const dx = Math.max(0, x0 - (cx + g / 2), (cx - g / 2) - x1), dy = Math.max(0, y0 - (cy + g / 2), (cy - g / 2) - y1);
+        if (Math.hypot(dx, dy) < R - 1) A[k] = 0;
+      }
+    }
     // cells taken away for a 주동선 / band; the relaxed mask (wall gap down to 1000) keeps them away too
     const Kill = new Uint8Array(G.N); const kill = (k) => { A[k] = 0; Kill[k] = 1; };
     let HEAD_A = null; // the floor the band at the 주동선's end was laid on (before the band area was set aside)
@@ -1542,6 +1555,10 @@
         let spL = null, spR = null;
         if (su) for (const q of su) { if (q[1] <= a + tol && (!spL || q[1] > spL[1])) spL = q; if (q[0] >= b - tol && (!spR || q[0] < spR[0])) spR = q; }
         const adjL = !!spL && Math.abs(a - spL[1]) < tol, adjR = !!spR && Math.abs(b - spR[0]) < tol; // the stretch actually reaches it
+        // 반대쪽 끝이 벽면 곤돌라에 막힌 구간은 그 너머 주동선을 기준으로 나누지 않아요 (user 12-29 부천 주동선 4개:
+        // 벽 너머 주동선 기준으로 칸을 나눠서 벽 쪽에 빈 공간이 남던 문제). 닿는 주동선에서 벽까지 한 줄로 채워요
+        if (spL && !adjL && attA != null && adjR) spL = null;
+        if (spR && !adjR && attB != null && adjL) spR = null;
         if (su && Ls && (spL || spR)) {
           // if nothing worthwhile fits beyond the short slot, the stretch is one run from the 주동선 to the wall
           const minRun = 2 * GE_D + 2 * 600 + POST;
@@ -1574,6 +1591,21 @@
         } else {
           const k0 = Math.floor((a - U0 - pu) / period) - 1, k1 = Math.ceil((b - U0 - pu) / period) + 1;
           for (let k = k0; k <= k1; k++) slots.push([U0 + pu + k * period, U0 + pu + k * period + maxRun]);
+        }
+        // 벽·기둥에 막힌 끝: 그 끝 칸 조각이 너무 짧아 못 쓰면, 바로 옆 칸이 그 끝까지 이어 받아요 (user 12-29 부천:
+        // 다른 곳 주동선 기준 칸 나누기 때문에 벽 쪽에 빈 공간이 남던 문제). 한 줄 최대 칸수는 그대로 지켜요
+        {
+          const MINP = 2 * 900 + POST + GE_D;
+          const inS = (q) => Math.min(q[1], b) - Math.max(q[0], a);
+          slots.sort((p, q) => p[0] - q[0]);
+          if (attA != null) {
+            const k = slots.findIndex((q) => inS(q) > 0);
+            if (k >= 0 && inS(slots[k]) < MINP && k + 1 < slots.length && inS(slots[k + 1]) > 0 && inS(slots[k + 1]) < maxRun - 450) { slots.splice(k, 1); slots[k] = [Math.min(slots[k][0], a), slots[k][1]]; }
+          }
+          if (attB != null) {
+            let k = -1; for (let i = slots.length - 1; i >= 0; i--) if (inS(slots[i]) > 0) { k = i; break; }
+            if (k > 0 && inS(slots[k]) < MINP && inS(slots[k - 1]) > 0 && inS(slots[k - 1]) < maxRun - 450) { slots.splice(k, 1); slots[k - 1] = [slots[k - 1][0], Math.max(slots[k - 1][1], b)]; }
+          }
         }
         for (const [s0, s1] of slots) {
           // the run nearest a wall gondola runs up to the aisle edge and ends without a GE on that side
