@@ -3924,6 +3924,100 @@ window.GFC_STANDALONE=true;
         notes.push(`마지막 확인에서 기둥과 200~900 사이에 있던 줄 ${moved + cutF + dropped}곳은 기둥에 붙이거나(${moved}) 기둥 쪽 칸을 빼 900 이상 띄웠어요(${cutF}${dropped ? `, 2칸이 안 남아 뺀 줄 ${dropped}` : ""}).`);
       }
     }
+    // ---- 기둥 바깥 외곽선(마감 네모)에 겹친 곤돌라 (user 12-30 스퀘어원: 원형 기둥 둘레 네모에 엔드가 28 겹침) ----
+    // 겹친 만큼 줄을 기둥 반대쪽으로 옮기고(통로·바닥·다른 기둥이 될 때), 안 되면 그쪽 끝 칸을 빼요
+    if (bestC && bestC.rs.length && (colGrid.cols.length || (colGrid.wallCols || []).length) && opt.colBoxClear !== false) {
+      const rs = bestC.rs, M = relaxOn ? getAlo() : A;
+      const BX = colGrid.cols.concat(colGrid.wallCols || []).map((c) => (c.tb ? c.tb : c));
+      const RR = (r2) => { const u0 = r2.st, u1 = r2.st + r2.runLen; return r2.hz ? [u0, r2.v, u1, r2.v + CEN_D] : [r2.v, u0, r2.v + CEN_D, u1]; };
+      // 엔드(GE)는 몸체보다 양옆으로 조금 넓어서 그 폭으로도 봐요
+      const rects = (r2) => {
+        const out = [RR(r2)], ex = (GE_W - CEN_D) / 2, P = (u0, u1) => (r2.hz ? [u0, r2.v - ex, u1, r2.v + CEN_D + ex] : [r2.v - ex, u0, r2.v + CEN_D + ex, u1]);
+        if (r2.geS) out.push(P(r2.st, r2.st + GE_D)); if (r2.geE) out.push(P(r2.st + r2.runLen - GE_D, r2.st + r2.runLen));
+        return out;
+      };
+      const hits = (r2) => { const rr = rects(r2); return BX.filter((c) => rr.some((a) => Math.min(a[2], c.x1) - Math.max(a[0], c.x0) > 1 && Math.min(a[3], c.y1) - Math.max(a[1], c.y0) > 1)); };
+      const badNb = (r2) => {
+        const b = RR(r2), out = new Set();
+        for (const o of rs) {
+          if (o === r2 || o.dead) continue;
+          const q = RR(o), gx = Math.max(q[0] - b[2], b[0] - q[2]), gy = Math.max(q[1] - b[3], b[1] - q[3]);
+          if (o.hz === r2.hz) {
+            const across = r2.hz ? gy : gx, along = r2.hz ? gx : gy;
+            if (Math.abs(o.v - r2.v) < 30 ? along < opt.cross - 1 : across < opt.aisle - 1 && along < opt.cross - 1) out.add(o);
+          } else if (Math.max(gx, gy) < opt.aisle - 1) out.add(o);
+        }
+        return out;
+      };
+      const okHere = (r2, before) => {
+        if (hits(r2).length) return false;
+        const b = RR(r2);
+        for (let x = b[0] + g / 2; x < b[2]; x += g) for (let y = b[1] + g / 2; y < b[3]; y += g) {
+          if (inAnyCol(x, y)) return false;
+          const al = r2.hz ? x : y; if (al < r2.st + g || al > r2.st + r2.runLen - g) continue; // 끝 한 칸은 바닥 여유
+          const i = G.ix(x), j = G.iy(y); if (i < 0 || j < 0 || i >= G.W || j >= G.H) return false;
+          const k = j * G.W + i; if (Kill[k] || (!M[k] && !colM[k])) return false;
+        }
+        for (const o of badNb(r2)) if (!before.has(o)) return false; // 원래 없던 통로 문제만 막아요
+        return true;
+      };
+      let shifted = 0, trimmed = 0, gone = 0;
+      for (const r2 of rs) {
+        if (r2.dead) continue;
+        for (let guard = 0; guard < 4; guard++) {
+          const hs = hits(r2); if (!hs.length) break;
+          const c = hs[0], [p0, p1] = r2.hz ? [c.x0, c.x1] : [c.y0, c.y1], [w0, w1] = r2.hz ? [c.y0, c.y1] : [c.x0, c.x1];
+          const ovS = p1 - r2.st, ovE = r2.st + r2.runLen - p0; // 줄 앞끝·뒤끝 쪽으로 겹친 길이
+          const exV = (r2.geS || r2.geE) ? (GE_W - CEN_D) / 2 : 0, ovV0 = w1 - (r2.v - exV), ovV1 = r2.v + CEN_D + exV - w0; // 옆으로 겹친 폭
+          const save = { st: r2.st, v: r2.v, runLen: r2.runLen, mods: r2.mods.slice() };
+          const tries = [];
+          if (Math.min(ovS, ovE) <= 300) tries.push(ovS <= ovE ? { st: r2.st + ovS } : { st: r2.st - ovE });
+          if (Math.min(ovV0, ovV1) <= 150) tries.push(ovV0 <= ovV1 ? { v: r2.v + ovV0 } : { v: r2.v - ovV1 });
+          let done = false;
+          const before = badNb(r2);
+          for (const t of tries) { Object.assign(r2, save, t); if (okHere(r2, before)) { done = true; shifted++; break; } }
+          if (done) break;
+          Object.assign(r2, save);
+          // 옮길 수 없으면 겹친 쪽 끝 칸을 빼요
+          const fromStart = ovS <= ovE;
+          if (r2.mods.length <= 2) { r2.dead = true; gone++; break; }
+          const m = fromStart ? r2.mods.shift() : r2.mods.pop(); r2.runLen -= m; if (fromStart) r2.st += m;
+          trimmed++;
+        }
+      }
+      if (shifted || trimmed || gone) {
+        bestC.rs = rs.filter((r2) => !r2.dead);
+        notes.push(`기둥 바깥 외곽선(마감선)에 겹치던 곤돌라 ${shifted + trimmed + gone}곳은 겹친 만큼 옮기거나(${shifted}) 그쪽 끝 칸을 뺐어요(${trimmed}${gone ? `, 2칸이 안 남아 뺀 줄 ${gone}` : ""}).`);
+      }
+    }
+    // ---- 기둥에 맞닿은 끝은 엔드가 아니에요 (user 12-30 스퀘어원): 모든 단계가 끝난 뒤 ----
+    if (bestC && bestC.rs.length && colGrid.cols.length && opt.colEndNoGE !== false) {
+      const rs = bestC.rs, cols = colGrid.cols.filter((c) => Math.max(c.x1 - c.x0, c.y1 - c.y0) <= 1500).map((c) => (c.tb ? c.tb : c));
+      const laneOf = (r2, c) => { const [w0, w1] = r2.hz ? [c.y0, c.y1] : [c.x0, c.x1]; return Math.min(w1, r2.v + CEN_D) - Math.max(w0, r2.v) >= 0.5 * (w1 - w0); };
+      const pOf = (r2, c) => (r2.hz ? [c.x0, c.x1] : [c.y0, c.y1]);
+      // 기둥에 맞닿은 끝은 엔드가 아니에요 (user 12-30): 기둥 너머로 이어지는 줄이 없는데 줄 끝 엔드가 기둥에 붙어 있으면
+      // 그 엔드를 빼고 줄을 기둥 쪽으로 엔드 폭만큼 옮겨 곤돌라가 기둥에 바로 닿게 해요(빈 자리는 반대쪽 끝에 생겨요)
+      let geOff = 0;
+      for (const r2 of rs) {
+        if (r2.dead || !r2.mods.length || r2.loneGE) continue; // 주동선 끝 띠 줄도 같아요
+        for (const atEnd of [true, false]) {
+          if (!(atEnd ? r2.geE : r2.geS)) continue;
+          const end = atEnd ? r2.st + r2.runLen : r2.st;
+          const c = cols.find((c2) => laneOf(r2, c2) && (atEnd ? pOf(r2, c2)[0] - end >= -100 && pOf(r2, c2)[0] - end <= 200 : end - pOf(r2, c2)[1] >= -100 && end - pOf(r2, c2)[1] <= 200));
+          if (!c) continue;
+          const [p0, p1] = pOf(r2, c);
+          if (rs.some((o) => o !== r2 && !o.dead && o.hz === r2.hz && Math.abs(o.v - r2.v) < 30 && (atEnd ? o.st >= p1 - 1 && o.st - p1 < 1500 : o.st + o.runLen <= p0 + 1 && p0 - (o.st + o.runLen) < 1500))) continue;
+          // 기둥에 겹쳐 있던 만큼은 덜 옮겨 곤돌라 끝이 기둥 면에 딱 맞게
+          const ovl = Math.max(0, atEnd ? end - p0 : p1 - end);
+          r2.runLen -= GE_D;
+          if (atEnd) { r2.geE = false; r2.st += GE_D - ovl; } else { r2.geS = false; r2.st += ovl; }
+          r2.useGE = r2.geS || r2.geE;
+          r2.mods = ordMods(r2.mods, r2.geS, r2.geE);
+          geOff++;
+        }
+      }
+      if (geOff) notes.push(`기둥에 맞닿은 줄 끝 엔드 ${geOff}곳은 엔드를 빼고 곤돌라가 기둥에 바로 닿게 했어요(기둥 너머로 이어지는 줄이 없는 곳).`);
+    }
     if (bestC) {
       // runs close to wall gondolas (and not on the 주동선) are the high ones
       const dW = edt(G, wallCell);
