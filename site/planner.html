@@ -250,7 +250,7 @@ window.GFC_STANDALONE=true;
   // grid / centre lines (기준선): they may close the building outline when the floor is found, but are never walls inside it
   const GRID_RE = /중심선|^cen$|[-_$ ]cen$|^cen[-_(]|axis|grid|그리드/i;
   function extract(dxf, opt0 = {}) {
-    const segs = [], labels = [], evLabels = [], slideDoors = [];
+    const segs = [], labels = [], evLabels = [], slideDoors = [], autoLeaves = [];
     // 도면에 그려 둔 계산대(블록 이름이나 블록 안 글자로 알아봐요) — 12-30 울주삼남교동점
     const coBoxes = [], insBoxes = [], coCache = {};
     const CO_NAME_RE = /계산대|포스대|카운터|counter|checkout|cashier|키오스크|kiosk|셀프\s*계산|(^|[^a-z])pos([^a-z]|$)/i, CO_TEXT_RE = /계산대|포스대|키오스크|(^|[^a-z])POS([^a-z]|$)/i;
@@ -329,6 +329,12 @@ window.GFC_STANDALONE=true;
           const vs = (e.vertices || []).filter((v) => isFinite(v.x) && isFinite(v.y));
           if (vs.length < 2) continue;
           let k2 = kind;
+          // 자동문 문짝 (user 12-31 강서): 유리·창·문 레이어의 닫힌 얇은 사각형(두께 35 이하, 길이 600~1500)
+          if (e.shape && kind === "window" && vs.length >= 4 && vs.length <= 5) { // 문 레이어 문짝은 원래 문으로 알아봐요
+            const pp = vs.map(xf); const xs = pp.map((q) => q.x), ys = pp.map((q) => q.y);
+            const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
+            if (Math.min(w, h) <= 35 && Math.min(w, h) > 3 && Math.max(w, h) >= 600 && Math.max(w, h) <= 1500) autoLeaves.push({ x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) });
+          }
           if (e.shape && kind === "wall" && vs.length <= 8) {
             const pp = vs.map(xf); const xs = pp.map((q) => q.x), ys = pp.map((q) => q.y);
             // 얇은 사각형(한 변 250 미만)은 기둥이 아니라 벽 조각이에요 (user 12-31 부천내동점: 기둥 옆 내벽 762x200을 기둥으로 읽어 벽면 곤돌라가 빠졌음)
@@ -336,7 +342,12 @@ window.GFC_STANDALONE=true;
           }
           poly(bulgePts(vs, e.shape).map(xf), e.shape, layer, k2);
         }
-        else if (t === "ARC") poly(arcPts(e.center, e.radius, e.startAngle, e.endAngle, xf), false, layer, kind);
+        else if (t === "ARC") { // 원호는 중심·반지름을 기억해요 (작은 수납장 문 열림선을 알아보려고, 12-31 울주 사다리 보관함)
+          const ap = arcPts(e.center, e.radius, e.startAngle, e.endAngle, xf), c = xf(e.center), n0 = segs.length;
+          poly(ap, false, layer, kind);
+          const R = ap.length ? Math.hypot(ap[0].x - c.x, ap[0].y - c.y) : 0;
+          for (let k = n0; k < segs.length; k++) { segs[k].arcC = c; segs[k].arcR = R; }
+        }
         else if (t === "CIRCLE") poly(arcPts(e.center, e.radius, 0, Math.PI * 2, xf), true, layer, kind);
         else if (t === "SOLID" && e.points) { const p = e.points.filter(Boolean); if (p.length >= 3) poly([p[0], p[1], p[3] || p[2], p[2]].map(xf), true, layer, kind); }
         else if (t === "INSERT" && depth < 8) {
@@ -398,6 +409,7 @@ window.GFC_STANDALONE=true;
     const out = segs.filter((s) => isFinite(s.x1 + s.y1 + s.x2 + s.y2));
     out.entryLabels = labels.filter((p) => isFinite(p.x + p.y));
     out.evLabels = evLabels.filter((p) => isFinite(p.x + p.y));
+    out.autoLeaves = autoLeaves.filter((q) => isFinite(q.x0 + q.y0 + q.x1 + q.y1));
     out.slideDoors = slideDoors.filter((q) => isFinite(q.x0 + q.y0 + q.x1 + q.y1 + q.tx + q.ty));
     out.coBoxes = coBoxes.filter((q) => isFinite(q.x0 + q.y0 + q.x1 + q.y1)); out.insBoxes = insBoxes.filter((q) => isFinite(q.x0 + q.y0 + q.x1 + q.y1));
     return out;
@@ -814,6 +826,7 @@ window.GFC_STANDALONE=true;
     let entryLabels = segs.entryLabels || [], evLabels = segs.evLabels || [];
     let coBoxes0 = segs.coBoxes || [], insBoxes0 = segs.insBoxes || [];
     let slide0 = segs.slideDoors || [];
+    let leaves0 = segs.autoLeaves || [];
     if (opt.layerKind) segs = segs.filter((x) => opt.layerKind[x.layer] !== "ignore").map((x) => opt.layerKind[x.layer] && opt.layerKind[x.layer] !== x.kind ? Object.assign({}, x, { kind: opt.layerKind[x.layer] }) : x);
     if (!segs.length) throw new Error("도면에서 선을 찾지 못했어요.");
     segs = dropFrame(segs);
@@ -821,9 +834,48 @@ window.GFC_STANDALONE=true;
     let b = bboxSegs(segs);
     let unit = 1;
     if (Math.max(b.x1 - b.x0, b.y1 - b.y0) < 500) { // drawn in meters
-      unit = 1000; { const sc = (q) => Object.assign({}, q, { x0: q.x0 * 1000, y0: q.y0 * 1000, x1: q.x1 * 1000, y1: q.y1 * 1000 }); coBoxes0 = coBoxes0.map(sc); insBoxes0 = insBoxes0.map(sc); slide0 = slide0.map((q) => Object.assign(sc(q), { tx: q.tx * 1000, ty: q.ty * 1000 })); } entryLabels = entryLabels.map((p) => ({ x: p.x * 1000, y: p.y * 1000 })); evLabels = evLabels.map((p) => ({ x: p.x * 1000, y: p.y * 1000 })); segs = segs.map((s) => Object.assign({}, s, { x1: s.x1 * 1000, y1: s.y1 * 1000, x2: s.x2 * 1000, y2: s.y2 * 1000 })); b = bboxSegs(segs);
+      unit = 1000; { const sc = (q) => Object.assign({}, q, { x0: q.x0 * 1000, y0: q.y0 * 1000, x1: q.x1 * 1000, y1: q.y1 * 1000 }); coBoxes0 = coBoxes0.map(sc); insBoxes0 = insBoxes0.map(sc); slide0 = slide0.map((q) => Object.assign(sc(q), { tx: q.tx * 1000, ty: q.ty * 1000 })); leaves0 = leaves0.map(sc); } entryLabels = entryLabels.map((p) => ({ x: p.x * 1000, y: p.y * 1000 })); evLabels = evLabels.map((p) => ({ x: p.x * 1000, y: p.y * 1000 })); segs = segs.map((s) => Object.assign({}, s, { x1: s.x1 * 1000, y1: s.y1 * 1000, x2: s.x2 * 1000, y2: s.y2 * 1000 }, s.arcC ? { arcC: { x: s.arcC.x * 1000, y: s.arcC.y * 1000 }, arcR: s.arcR * 1000 } : {})); b = bboxSegs(segs);
     }
-    segs = markColumns(segs).filter((q) => q.kind !== "ignore" && !/등기구|조명|LED/i.test(q.layer || "")); // 천장 등기구도 무시 (user 12-29) // 전열 같은 작은 표기는 막는 것으로 보지 않아요
+    // 작은 수납장 문 (사다리 보관함 등, user 12-31 울주): 반지름 450 이하 원호와 그 원 안에 다 들어가는 문짝 선은 빼요.
+    // 문 열림선이 곤돌라 앞 통로를 막는 것으로 읽혀 벽면 곤돌라가 보관함에서 떨어져 끝났음. 보관함 몸체 선은 남아 곤돌라가 딱 붙어요
+    var smallHinges = [];
+    if (opt.smallSwing !== false) {
+      const sw = segs.filter((q) => q.arcR && q.arcR >= 150 && q.arcR <= (opt.smallSwingR || 450));
+      if (sw.length) {
+        const hinges = smallHinges; for (const q of sw) if (!hinges.some((h) => Math.hypot(h.x - q.arcC.x, h.y - q.arcC.y) < 5 && Math.abs(h.r - q.arcR) < 5)) hinges.push({ x: q.arcC.x, y: q.arcC.y, r: q.arcR });
+        const inside = (q, h) => Math.hypot(q.x1 - h.x, q.y1 - h.y) <= h.r + 40 && Math.hypot(q.x2 - h.x, q.y2 - h.y) <= h.r + 40;
+        segs = segs.filter((q) => !(q.arcR && q.arcR >= 150 && q.arcR <= (opt.smallSwingR || 450)) && !(q.kind !== "door" ? hinges.some((h) => inside(q, h)) && Math.hypot(q.x2 - q.x1, q.y2 - q.y1) <= hinges.find((h) => inside(q, h)).r + 50 : false));
+      }
+    }
+    segs = markColumns(segs).filter((q) => q.kind !== "ignore" && !/등기구|조명|LED/i.test(q.layer || ""));
+    // 기둥 마감 네모 밖으로 삐져나온 기둥 선은 빼요 (user 12-31 강서: H형강 동적 블록의 안 보이는 모양까지 읽혀 기둥이 200 넓게 잡혔음 —
+    // 치수·줄 붙이기·엔드 판정이 모두 그 넓은 범위를 썼음). 마감 네모 = 기둥 묶음의 긴 세로선 둘·가로선 둘로 된 바깥 네모
+    if (opt.colTrim !== false) {
+      const cs = segs.filter((q) => q.kind === "column"), groups = [];
+      for (const q of cs) {
+        const bx0 = Math.min(q.x1, q.x2), bx1 = Math.max(q.x1, q.x2), by0 = Math.min(q.y1, q.y2), by1 = Math.max(q.y1, q.y2);
+        let c = groups.find((k) => bx0 <= k.x1 + 300 && bx1 >= k.x0 - 300 && by0 <= k.y1 + 300 && by1 >= k.y0 - 300 && Math.max(k.x1, bx1) - Math.min(k.x0, bx0) <= 4500 && Math.max(k.y1, by1) - Math.min(k.y0, by0) <= 4500);
+        if (!c) groups.push(c = { x0: bx0, x1: bx1, y0: by0, y1: by1, sg: [] });
+        c.x0 = Math.min(c.x0, bx0); c.x1 = Math.max(c.x1, bx1); c.y0 = Math.min(c.y0, by0); c.y1 = Math.max(c.y1, by1); c.sg.push(q);
+      }
+      const drop = new Set();
+      for (const c of groups) {
+        if (c.sg.length < 4) continue;
+        // 가장 긴 세로선·가로선들로 바깥 네모를 찾아요 (변 길이 400 이상, 서로 마주보는 같은 길이)
+        const vs = c.sg.filter((q) => Math.abs(q.x1 - q.x2) < 5 && Math.abs(q.y1 - q.y2) >= 400), hs = c.sg.filter((q) => Math.abs(q.y1 - q.y2) < 5 && Math.abs(q.x1 - q.x2) >= 400);
+        if (vs.length < 2 || hs.length < 2) continue;
+        // 가장 긴 세로선 둘(바깥 세로 변) → 양 끝이 그 두 세로 변에 맞는 가로선(바깥 가로 변). 안쪽 철골 선이 조금 길어도 헷갈리지 않게
+        const Lv = Math.max(...vs.map((q) => Math.abs(q.y1 - q.y2)));
+        const v2 = vs.filter((q) => Math.abs(q.y1 - q.y2) >= Lv - 5); if (v2.length < 2) continue;
+        const x0 = Math.min(...v2.map((q) => q.x1)), x1 = Math.max(...v2.map((q) => q.x1));
+        const h2 = hs.filter((q) => Math.abs(Math.min(q.x1, q.x2) - x0) <= 15 && Math.abs(Math.max(q.x1, q.x2) - x1) <= 15); if (h2.length < 2) continue;
+        const y0 = Math.min(...h2.map((q) => q.y1)), y1 = Math.max(...h2.map((q) => q.y1));
+        if (Math.abs((y1 - y0) - Lv) > 30 || x1 - x0 < 300) continue; // 닫힌 네모가 아니면 그대로
+        if (c.x0 < x0 - 400 || c.x1 > x1 + 400 || c.y0 < y0 - 400 || c.y1 > y1 + 400) continue; // 크게 벗어나면 다른 것과 붙은 거라 그대로
+        for (const q of c.sg) { const out = Math.max(x0 - Math.min(q.x1, q.x2), Math.max(q.x1, q.x2) - x1, y0 - Math.min(q.y1, q.y2), Math.max(q.y1, q.y2) - y1); if (out > 5) drop.add(q); }
+      }
+      if (drop.size) segs = segs.filter((q) => !drop.has(q));
+    } // 천장 등기구도 무시 (user 12-29) // 전열 같은 작은 표기는 막는 것으로 보지 않아요
     // an area-calculation layer may hold the floor outline (keep) and the diagonals splitting it into triangles (drop)
     segs = segs.filter((q) => { if (!/^area$|면적/i.test(q.layer || "") || q.kind !== "wall") return true; const a = Math.abs(Math.atan2(q.y2 - q.y1, q.x2 - q.x1) * 180 / Math.PI) % 90; return a < 8 || a > 82; });
     const gridSegs = segs.filter((q) => q.kind === "grid"); segs = segs.filter((q) => q.kind !== "grid");
@@ -1346,7 +1398,48 @@ window.GFC_STANDALONE=true;
       const pts = [P(s0, d0), P(s1, d0), P(s1, d1), P(s0, d1)];
       doorStops.push({ pts, slide: true }); markPoly(pts, 2);
     }
-    if (doorStops.length) notes.push(`미닫이문 ${doorStops.length}곳은 화살표(OPEN) 쪽부터 ${opt.slideOpen || 1100} 구간에 벽면 곤돌라를 세우지 않았어요.`);
+    // 자동문 (user 12-31 강서): 얇은 문짝들을 같은 줄에서 1000 안쪽 간격이면 한 문으로 묶고, 그 구간 앞에는 벽면 곤돌라를 세우지 않고 통로를 비워요
+    let nAuto = 0;
+    if (opt.autoDoor !== false && leaves0.length) {
+      const L = leaves0.map((q) => { const ax = q.x1 - q.x0 >= q.y1 - q.y0; return { ax, a0: ax ? q.x0 : q.y0, a1: ax ? q.x1 : q.y1, c: ax ? (q.y0 + q.y1) / 2 : (q.x0 + q.x1) / 2 }; }).sort((p, q) => p.a0 - q.a0);
+      const groups = [];
+      for (const q of L) { const g2 = groups.find((g) => g.ax === q.ax && Math.abs(g.c - q.c) <= 200 && q.a0 <= g.a1 + 1000 && q.a1 >= g.a0 - 1000); if (g2) { g2.a0 = Math.min(g2.a0, q.a0); g2.a1 = Math.max(g2.a1, q.a1); } else groups.push(Object.assign({}, q)); }
+      for (const g2 of groups) {
+        // 문짝 옆 고정 유리·문틀까지 자동문 범위 (user 12-31 강서: 문틀 바깥 ~ 문짝 끝 1690씩): 같은 줄(가운데선에서 120 안)의
+        // 짧은(1500 이하) 유리·창 선이 범위에 겹치거나 50 안에 붙어 있으면 그 끝까지 넓혀요 (긴 창 선은 안 넓혀요)
+        for (let it = 0; it < 4; it++) {
+          let grew = false;
+          for (const q of segs) {
+            if (q.kind !== "window" && q.kind !== "door") continue;
+            const qa = g2.ax ? Math.abs(q.y1 - q.y2) < 1 : Math.abs(q.x1 - q.x2) < 1; if (!qa) continue;
+            const qc = g2.ax ? q.y1 : q.x1; if (Math.abs(qc - g2.c) > 120) continue;
+            const q0 = g2.ax ? Math.min(q.x1, q.x2) : Math.min(q.y1, q.y2), q1 = g2.ax ? Math.max(q.x1, q.x2) : Math.max(q.y1, q.y2);
+            if (q1 - q0 > 1500 || q1 < g2.a0 - 50 || q0 > g2.a1 + 50) continue;
+            if (q0 < g2.a0 - 0.5) { g2.a0 = q0; grew = true; } if (q1 > g2.a1 + 0.5) { g2.a1 = q1; grew = true; }
+          }
+          if (!grew) break;
+        }
+        const P = (u, v) => (g2.ax ? { x: u, y: v } : { x: v, y: u });
+        const fl = (sg) => { let n = 0; for (let u = g2.a0 + 100; u < g2.a1; u += 200) { const p = P(u, g2.c + sg * 900); if (inSW(p.x, p.y)) n++; } return n; };
+        const nP = fl(1), nM = fl(-1); if (!nP && !nM) continue; // 매장에 닿지 않는 문짝은 빼요
+        if (slide0.some((q) => { const b0 = g2.ax ? q.x0 : q.y0, b1 = g2.ax ? q.x1 : q.y1, c0 = g2.ax ? q.y0 : q.x0, c1 = g2.ax ? q.y1 : q.x1; return Math.min(b1, g2.a1) - Math.max(b0, g2.a0) > 100 && g2.c > c0 - 100 && g2.c < c1 + 100; })) continue; // OPEN 미닫이문은 1100 규칙대로
+        const sg = nP >= nM ? 1 : -1, d0 = g2.c - sg * 200, d1 = g2.c + sg * (WALL_D + 300);
+        // 창(미서기 창짝)과 구분: 문짝 바로 매장 쪽(5~300)에 벽·창 선이 문짝 구간을 절반 넘게 막고 있으면 창이에요 (자동문은 앞이 열려 있어요)
+        const span = g2.a1 - g2.a0; let blockLen = 0;
+        for (const q of segs) {
+          if (q.kind !== "wall" && q.kind !== "window") continue;
+          const qa = g2.ax ? Math.abs(q.y1 - q.y2) < 1 : Math.abs(q.x1 - q.x2) < 1; if (!qa) continue;
+          const qc = g2.ax ? q.y1 : q.x1, off = (qc - g2.c) * sg; if (off < 25 || off > 300) continue; // 문짝 자기 테두리(두께 35 이하)는 빼요
+          const q0 = g2.ax ? Math.min(q.x1, q.x2) : Math.min(q.y1, q.y2), q1 = g2.ax ? Math.max(q.x1, q.x2) : Math.max(q.y1, q.y2);
+          blockLen += Math.max(0, Math.min(q1, g2.a1) - Math.max(q0, g2.a0));
+        }
+        if (blockLen > 0.5 * span) continue;
+        const pts = [P(g2.a0, d0), P(g2.a1, d0), P(g2.a1, d1), P(g2.a0, d1)];
+        doorStops.push({ pts, auto: true }); markPoly(pts, 2); nAuto++;
+      }
+      if (nAuto) notes.push(`자동문 ${nAuto}곳(유리 문짝) 앞에는 벽면 곤돌라를 세우지 않고 통로를 비웠어요.`);
+    }
+    if (doorStops.filter((q) => q.slide).length) notes.push(`미닫이문 ${doorStops.filter((q) => q.slide).length}곳은 화살표(OPEN) 쪽부터 ${opt.slideOpen || 1100} 구간에 벽면 곤돌라를 세우지 않았어요.`);
     // 안쪽 코너 먹통 (user 12-31): 벽이 직각으로 만나는 안쪽 코너에는 500x500 먹통(방 쪽 두 면 두께 100)을 먼저 그리고,
     // 벽면 곤돌라는 그 옆부터 세워요. 코너에 이미 기둥이나 다른 것이 있으면 그리지 않아요.
     const cornerBoxes = [];
@@ -1397,7 +1490,7 @@ window.GFC_STANDALONE=true;
           mukt.push({ pts, inner, w: CB, corner: true }); markPoly(pts, 1);
         }
       }
-      if (cornerBoxes.length) notes.push(`안쪽 코너 ${cornerBoxes.length}곳에 500x500 먹통을 먼저 그리고 그 옆부터 벽면 곤돌라를 세웠어요(기둥 등이 있는 코너는 제외).`);
+      if (cornerBoxes.length) { cornerBoxes.noteAt = notes.length; notes.push(`안쪽 코너 ${cornerBoxes.length}곳에 500x500 먹통을 먼저 그리고 그 옆부터 벽면 곤돌라를 세웠어요(기둥 등이 있는 코너는 제외).`); }
     }
     const wallRuns = [];
     for (const c of cand2) {
@@ -1438,7 +1531,7 @@ window.GFC_STANDALONE=true;
         {
           let lo = -Infinity, hi = Infinity;
           for (const o of segs) {
-            if (o === s || !(o.kind === "column" || o.kind === "wall" || o.kind === "window")) continue;
+            if (o === s || !(o.kind === "column" || o.kind === "wall" || o.kind === "window" || o.kind === "door")) continue; // 문틀 선에도 딱 맞춰요 (12-31 강서)
             const t1 = (o.x1 - s.x1) * ux + (o.y1 - s.y1) * uy, t2 = (o.x2 - s.x1) * ux + (o.y2 - s.y1) * uy;
             const d1 = (o.x1 - s.x1) * nx + (o.y1 - s.y1) * ny, d2 = (o.x2 - s.x1) * nx + (o.y2 - s.y1) * ny;
             if (Math.max(d1, d2) < 10 || Math.min(d1, d2) > WALL_D) continue; // not in the strip the gondola stands in
@@ -1457,7 +1550,7 @@ window.GFC_STANDALONE=true;
             if (tmax > a + len - 1 && tmin < a + len + 150 && tmin > a) { if (tmin < a + len) len = tmin - a; else hi = Math.min(hi, tmin); }
           }
           // 이어 붙인 벽선은 원래 선의 끝도 정확한 끝으로 봐요 (선이 기둥 면에서 끝나던 곳 — 이어 붙이기 전과 같게)
-          for (const te of s.pieceEnds || []) {
+          for (const te of (s.pieceEnds || []).concat([0, L])) { // 벽선 자기 끝(문틀·벽 끝)도 정확한 끝 (12-31 강서: 문 앞 136 떴음)
             if (te <= a + 1 && te >= a - 150 && te > lo) lo = lo === Infinity ? lo : Math.max(isFinite(lo) ? lo : -Infinity, te);
             if (te >= a + len - 1 && te <= a + len + 150) hi = Math.min(hi, te);
           }
@@ -1480,7 +1573,7 @@ window.GFC_STANDALONE=true;
         wallRuns.push(makeWallRun({ s, ux, uy, nx, ny }, a, len, fit));
       }
     }
-    function makeWallRun(geo, a, len, fit) {
+    function makeWallRun(geo, a, len, fit, anchor) {
         const { s, ux, uy, nx, ny } = geo;
         // 코너 먹통(user 12-31) 안으로는 절대 들어가지 않아요: 어느 단계에서 줄을 다시 만들어도 먹통 옆면에서 끊어요
         {
@@ -1510,7 +1603,27 @@ window.GFC_STANDALONE=true;
           fit = Object.assign({}, fit, { length: realLen(fit) });
         }
         const run = { units: [], len, geo, a, modSum: fit.mods.reduce((x, y) => x + y, 0) };
-        const spare = len - fit.length, lead = Math.min(WALL_END, Math.max(0, spare / 2));
+        const spare = len - fit.length;
+        let lead = Math.min(WALL_END, Math.max(0, spare / 2));
+        // 코너를 넘어 늘린 줄은 반대쪽 끝(문·벽 끝)에 딱 붙이고, 코너로 튀어나오는 길이는 필요한 만큼만 (user 12-31 강서: 남는 길이가 문 쪽으로 가 181 떴음)
+        if (anchor === "start") lead = 0; else if (anchor === "end") lead = Math.max(0, spare);
+        else if (opt.doorFlush !== false) {
+          // 줄 끝이 문(문틀)에 닿아 있으면 그 끝에 딱 붙이고 남는 길이는 반대쪽으로 (user 12-31 강서: 문 앞이 181 떴음)
+          for (const d of doors) {
+            const cs = [[d.x0, d.y0], [d.x1, d.y0], [d.x1, d.y1], [d.x0, d.y1]].map(([x, y]) => [(x - s.x1) * ux + (y - s.y1) * uy, (x - s.x1) * nx + (y - s.y1) * ny]);
+            const t0 = Math.min(...cs.map((q) => q[0])), t1 = Math.max(...cs.map((q) => q[0])), d0 = Math.min(...cs.map((q) => q[1])), d1 = Math.max(...cs.map((q) => q[1]));
+            if (d1 < -300 || d0 > WALL_D + 300) continue;
+            if (t0 >= a + len - 300 && t0 <= a + len + 300) { lead = Math.max(0, spare); break; }
+            if (t1 <= a + 300 && t1 >= a - 300) { lead = 0; break; }
+          }
+        }
+        // 사다리 보관함 같은 작은 수납장(작은 문 경첩이 가까이 있는 끝)에는 여유 없이 딱 붙여요 (user 12-31 울주)
+        for (const h of smallHinges) {
+          const th = (h.x - s.x1) * ux + (h.y - s.y1) * uy, dh = (h.x - s.x1) * nx + (h.y - s.y1) * ny;
+          if (dh < -50 || dh > WALL_D + 600) continue;
+          if (Math.abs(th - (a + len)) <= 700) { lead = Math.max(0, spare); break; }
+          if (Math.abs(th - a) <= 700) { lead = 0; break; }
+        }
         let t = a + lead;
         // 와이드가 작은 곤돌라는 입구에 가까운 끝부터 (user 12-31): 줄 시작이 입구에 더 가까우면 작은 것부터 세워요
         if (entrance && fit.mods.length > 1 && fit.mods[0] !== fit.mods[fit.mods.length - 1]) {
@@ -1639,11 +1752,12 @@ window.GFC_STANDALONE=true;
       const mods0 = WIDE9 ? [900] : [900, 700, 600];
       // 벽선 바로 옆 칸(격자에 벽선이 걸린 칸)은 벽선이 있어도 괜찮아요
       const cellFree = (x, y, nearLine) => { const i = G.ix(x), j = G.iy(y); if (i < 0 || j < 0 || i >= G.W || j >= G.H) return false; const k = j * G.W + i; if (occ[k]) return false; return nearLine ? !!(SW[k] || O[k]) : !!(SW[k] && !O[k]); };
-      for (let ti = 0; ti < wallRuns.length; ti++) {
-        const T = wallRuns[ti]; if (!T.geo || !T.units.length) continue;
+      // 한 코너에서 두 줄이 다 늘릴 수 있으면 입구에 더 가까운 줄을 먼저 늘려요 (user 12-31 강서)
+      const tryExt = (ti, apply) => {
+        const T = wallRuns[ti]; if (!T.geo || !T.units.length) return null;
         const { s, ux, uy, nx, ny } = T.geo, L = Math.hypot(s.x2 - s.x1, s.y2 - s.y1);
-        if (Math.max(Math.abs(ux), Math.abs(uy)) < 0.999) continue; // 가로·세로 벽만
-        let a = T.a, len = T.len, changed = false;
+        if (Math.max(Math.abs(ux), Math.abs(uy)) < 0.999) return null; // 가로·세로 벽만
+        let a = T.a, len = T.len, changed = false, extSide = 0, endPt = null;
         for (const side of [1, -1]) { // 1: 줄 끝 (t = L), -1: 줄 시작 (t = 0)
           const tEnd = side > 0 ? L : 0;
           if (side > 0 ? a + len < L - 60 : a > 60) continue; // 줄이 벽선 끝까지 와 있을 때만
@@ -1652,7 +1766,7 @@ window.GFC_STANDALONE=true;
           const back = segs.some((o) => {
             if (o.kind !== "wall" && o.kind !== "window") return false;
             for (const [p, q] of [[{ x: o.x1, y: o.y1 }, { x: o.x2, y: o.y2 }], [{ x: o.x2, y: o.y2 }, { x: o.x1, y: o.y1 }]]) {
-              if (Math.hypot(p.x - P.x, p.y - P.y) > 15) continue;
+              if (Math.hypot(p.x - P.x, p.y - P.y) > 15) continue; // 유리 모서리처럼 꼭짓점에서 떨어져 시작하는 벽은 예전처럼 (user 12-31)
               const l = Math.hypot(q.x - p.x, q.y - p.y); if (l < 300) continue;
               if (((q.x - p.x) * -nx + (q.y - p.y) * -ny) / l > 0.95) return true;
             }
@@ -1681,15 +1795,22 @@ window.GFC_STANDALONE=true;
           }
           if (!ok) continue;
           if (side > 0) len = L + ext - a; else { len += a + ext; a = -ext; }
-          changed = true;
+          changed = true; extSide = extSide ? 2 : side; endPt = { x: s.x1 + ux * (tEnd + side * ext), y: s.y1 + uy * (tEnd + side * ext) };
         }
-        if (!changed) continue;
+        if (!changed) return null;
         const fit = fitWall(len, mods0, false, 0);
-        if (!fit || fit.mods.reduce((x, y) => x + y, 0) <= T.modSum + 1) continue; // 더 들어갈 때만
+        if (!fit || fit.mods.reduce((x, y) => x + y, 0) <= T.modSum + 1) return null; // 더 들어갈 때만
+        if (!apply) { const us = T.units; const mid = { x: us.reduce((q, u) => q + u.cx, 0) / us.length, y: us.reduce((q, u) => q + u.cy, 0) / us.length }; return { ti, endPt, mid }; }
         for (const u of T.units) { const k = units.indexOf(u); if (k >= 0) units.splice(k, 1); }
         if (T.mukt) { const k = mukt.indexOf(T.mukt); if (k >= 0) mukt.splice(k, 1); }
-        wallRuns[ti] = makeWallRun(T.geo, a, len, fit);
-      }
+        wallRuns[ti] = makeWallRun(T.geo, a, len, fit, extSide === 1 ? "start" : extSide === -1 ? "end" : undefined);
+        return { ti };
+      };
+      const cands = []; for (let ti = 0; ti < wallRuns.length; ti++) { const c = tryExt(ti, false); if (c) cands.push(c); }
+      const ent = entrance;
+      // 입구에 더 가까운 줄이 코너를 넘어 늘어나요: 그 줄의 진열면이 더 보이고, 먼 쪽 줄은 옆면이 가려져요 (user 12-31 강서 그림)
+      cands.sort((p, q) => (ent ? Math.hypot(p.mid.x - ent.x, p.mid.y - ent.y) - Math.hypot(q.mid.x - ent.x, q.mid.y - ent.y) : 0));
+      for (const c of cands) tryExt(c.ti, true); // 먼저 늘린 줄이 코너 자리를 차지하면 다른 줄은 빈자리 확인에서 걸러져요
     }
 
     // 직각으로 맞닿는 벽면 곤돌라는 서로 200까지만 가려요 (user 12-31 하나로마트 211): 한 줄 끝이 직각 곤돌라에
@@ -1730,6 +1851,53 @@ window.GFC_STANDALONE=true;
       if (trimmed) notes.push(`직각으로 맞닿는 벽면 곤돌라가 서로 ${LIM}보다 길게 가리던 곳 ${trimmed}곳은 줄을 줄였어요.`);
     }
 
+    // 코너 먹통은 직각으로 만나는 두 벽에 다 벽면 곤돌라가 설 때만 (user 12-31: 먹통은 진열면끼리 안 겹치게 하려는 것):
+    // 한쪽 벽에만 곤돌라가 서면 먹통을 지우고, 먹통 앞에서 멈췄던 그 줄을 코너까지 다시 채워요
+    if (cornerBoxes.length && opt.cornerNeedBoth !== false) {
+      const CB = 500, mods0 = WIDE9 ? [900] : [900, 700, 600]; let dropped = 0;
+      for (let ci = cornerBoxes.length - 1; ci >= 0; ci--) {
+        const cb = cornerBoxes[ci], P = cb.P, da = cb.da, db = cb.db;
+        const uv = (q) => [(q.x - P.x) * da.x + (q.y - P.y) * da.y, (q.x - P.x) * db.x + (q.y - P.y) * db.y];
+        let onA = false, onB = false;
+        for (const u of units) {
+          if (u.kind !== "wall") continue;
+          const c = u.pts.map(uv), u0 = Math.min(...c.map((v) => v[0])), u1 = Math.max(...c.map((v) => v[0])), v0 = Math.min(...c.map((v) => v[1])), v1 = Math.max(...c.map((v) => v[1]));
+          if (v0 > -30 && v1 < WALL_D + 60 && u0 < CB + 300 && u1 > CB - 30) onA = true;
+          if (u0 > -30 && u1 < WALL_D + 60 && v0 < CB + 300 && v1 > CB - 30) onB = true;
+        }
+        if (onA && onB) continue;
+        cornerBoxes.splice(ci, 1); dropped++;
+        { const k = mukt.findIndex((m) => m.corner && m.pts === cb.pts); if (k >= 0) mukt.splice(k, 1); }
+        { const q = cb.pts; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; q.forEach((p) => { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); });
+          for (let j = Math.max(0, G.iy(y0)); j <= Math.min(G.H - 1, G.iy(y1)); j++) for (let i = Math.max(0, G.ix(x0)); i <= Math.min(G.W - 1, G.ix(x1)); i++) { const k = j * G.W + i; if (inPoly(G.cx(i), G.cy(j), q) && !wallCell[k] && occ[k] === 1) occ[k] = 0; } }
+        for (let ti = 0; ti < wallRuns.length; ti++) {
+          const T = wallRuns[ti]; if (!T.geo || !T.units.length) continue;
+          const { s, ux, uy, nx, ny } = T.geo;
+          const ts = cb.pts.map((q) => (q.x - s.x1) * ux + (q.y - s.y1) * uy), ds = cb.pts.map((q) => (q.x - s.x1) * nx + (q.y - s.y1) * ny);
+          if (Math.max(...ds) < 10 || Math.abs(Math.min(...ds)) > 30) continue; // 먹통이 이 줄 벽선에 붙어 있어요
+          const tmin = Math.min(...ts), tmax = Math.max(...ts);
+          let a = T.a, len = T.len;
+          if (Math.abs(a + len - tmin) < 80) len = tmax - a; else if (Math.abs(a - tmax) < 80) { len += a - tmin; a = tmin; } else continue;
+          { // 새로 쓰는 자리가 비어 있어요?
+            const n0 = Math.min(a, T.a), n1 = Math.max(a + len, T.a + T.len); let ok = true;
+            for (let t = n0 + 15; t < n1 - 15 && ok; t += 25) { if (t > T.a + 15 && t < T.a + T.len - 15) continue;
+              for (let dd = 60; dd <= WALL_D - 20 && ok; dd += 50) { const x = s.x1 + ux * t + nx * dd, y = s.y1 + uy * t + ny * dd, ii = G.ix(x), jj = G.iy(y);
+                if (ii < 0 || jj < 0 || ii >= G.W || jj >= G.H) { ok = false; break; } const k = jj * G.W + ii; if (occ[k] === 1 || wallCell[k] || !(SW[k] || O[k])) ok = false; } }
+            if (ok) for (const o of segs) { if (o.kind !== "column") continue; // 기둥 선이 새 자리에 들어오면 안 돼요
+              for (let f = 0; f <= 1.0001 && ok; f += 0.1) { const x = o.x1 + (o.x2 - o.x1) * f, y = o.y1 + (o.y2 - o.y1) * f, t = (x - s.x1) * ux + (y - s.y1) * uy, dd = (x - s.x1) * nx + (y - s.y1) * ny;
+                if (dd > 5 && dd < WALL_D && t > n0 + 5 && t < n1 - 5 && !(t > T.a && t < T.a + T.len)) ok = false; } if (!ok) break; }
+            if (!ok) continue;
+          }
+          const fit = fitWall(len, mods0, false, 0);
+          if (!fit || fit.mods.reduce((x, y) => x + y, 0) <= T.modSum + 1) continue;
+          for (const u of T.units) { const k = units.indexOf(u); if (k >= 0) units.splice(k, 1); }
+          if (T.mukt) { const k = mukt.indexOf(T.mukt); if (k >= 0) mukt.splice(k, 1); }
+          wallRuns[ti] = makeWallRun(T.geo, a, len, fit);
+        }
+      }
+      if (cornerBoxes.noteAt != null) notes[cornerBoxes.noteAt] = cornerBoxes.length ? `안쪽 코너 ${cornerBoxes.length}곳에 500x500 먹통을 먼저 그리고 그 옆부터 벽면 곤돌라를 세웠어요(두 벽에 곤돌라가 직각으로 만나는 코너만, 기둥 등이 있는 코너는 제외).` : "";
+      if (dropped) notes.push(`한쪽 벽에만 벽면 곤돌라가 서는 안쪽 코너 ${dropped}곳은 먹통 없이 그 줄을 코너까지 세웠어요(먹통은 두 벽 곤돌라가 직각으로 만날 때만).`);
+    }
     // 코너 먹통은 벽면 곤돌라 자리만 막아요: 중앙 곤돌라는 어차피 벽에서 통로만큼 떨어지니, 중앙 배치 계산에는 넣지 않아요
     // (부천: 먹통 칸이 중앙 줄 위치 찾기 점수를 바꿔 다른 줄 간격이 골라지며 중앙 곤돌라가 31칸 줄었음)
     if (cornerBoxes.length && opt.cornerMuktCenter !== true) {
@@ -2145,6 +2313,17 @@ window.GFC_STANDALONE=true;
       if (spine.head) fillHead(spine.head, alongX, c, A0);
     }
     const allSpines = spine ? [spine, ...(spine.extras || [])] : [];
+    // 줄 끝 앞(줄 방향으로 lim 안)을 주동선이 가로질러 지나가요? (user 12-31 강서: 주동선이 지나가면 엔드를 세워요)
+    const spineAhead = (r2, atEnd, lim) => {
+      const e = atEnd ? r2.st + r2.runLen : r2.st, v0 = r2.v, v1 = r2.v + CEN_D;
+      return allSpines.some((sp) => {
+        const across = r2.hz ? !sp.alongX : sp.alongX; if (!across) return false;
+        const hw = (sp.w || opt.main) / 2;
+        if (sp.a0 != null && !(v0 < sp.a1 + hw && v1 > sp.a0 - hw)) return false; // 그린 주동선은 그린 데까지만
+        const d = atEnd ? sp.lo - e : e - sp.hi;
+        return d >= -300 && d <= lim;
+      });
+    };
     // row pitch: aisle as set, or — with a column grid — so that whole rows fit a column bay and every
     // few rows one passes through the columns (the run stops at the column)
     const rowGrid = (hz) => {
@@ -3397,6 +3576,7 @@ window.GFC_STANDALONE=true;
     if (bestC && bestC.rs.length && opt.ge !== false && opt.wallEndNoGE !== false) {
       const rs = bestC.rs, lim = opt.perim + 1000; let fixed = 0;
       const faceWall = (r2, atEnd) => {
+        if (spineAhead(r2, atEnd, lim)) return false; // 주동선이 지나가면 벽을 마주보는 게 아니에요
         const e = atEnd ? r2.st + r2.runLen : r2.st, dir = atEnd ? 1 : -1;
         for (let d = 25; d <= lim; d += 25) {
           let wall = false, busy = false;
@@ -4423,6 +4603,7 @@ window.GFC_STANDALONE=true;
         const rs = bestC.rs, lim = opt.perim + 1000;
         const live = (o) => !o.dead && o.mods && o.mods.length;
         const faceWallE = (r2, atEnd) => {
+          if (spineAhead(r2, atEnd, lim)) return false; // 주동선이 지나가면 엔드를 세워요
           const e = atEnd ? r2.st + r2.runLen : r2.st, dir = atEnd ? 1 : -1;
           for (let d = 25; d <= lim; d += 25) {
             let wall = false, busy = false;
@@ -4440,6 +4621,22 @@ window.GFC_STANDALONE=true;
           }
           return false;
         };
+        // 끝 앞이 통로예요? (900 안에 벽·선·곤돌라·다른 줄이 없거나, 주동선이 지나가요) — user 12-31: 기둥에 붙었다고 무조건 엔드가 아니라 통로·주동선·입구 앞일 때만
+        const aisleAhead = (r2, atEnd) => {
+          if (spineAhead(r2, atEnd, lim)) return true;
+          if (entrance) { const u = atEnd ? r2.st + r2.runLen : r2.st, w = r2.v + CEN_D / 2, p = r2.hz ? { x: u, y: w } : { x: w, y: u }; if (Math.hypot(p.x - entrance.x, p.y - entrance.y) < 2500) return true; }
+          const e = atEnd ? r2.st + r2.runLen : r2.st, dir = atEnd ? 1 : -1, need = opt.aisle || 950;
+          for (let d = 25; d <= need; d += 25) {
+            for (let w = r2.v + 50; w <= r2.v + CEN_D - 50; w += 100) {
+              const u = e + dir * d, x = r2.hz ? u : w, y = r2.hz ? w : u, i = G.ix(x), j = G.iy(y);
+              if (i < 0 || j < 0 || i >= G.W || j >= G.H) return false;
+              const k = j * G.W + i; if (!S[k] || O[k] || wallCell[k] || occ[k] === 1 || inAnyCol(x, y)) return false;
+            }
+            const u = e + dir * d;
+            if (rs.some((o) => o !== r2 && live(o) && (o.hz === r2.hz ? (Math.abs(o.v - r2.v) < CEN_D && u > o.st && u < o.st + o.runLen) : (u > o.v && u < o.v + CEN_D && r2.v + CEN_D > o.st && r2.v < o.st + o.runLen)))) return false;
+          }
+          return true;
+        };
         const touchCol = (r2, atEnd) => {
           const e = atEnd ? r2.st + r2.runLen : r2.st, dir = atEnd ? 1 : -1;
           for (let d = 5; d <= 250; d += 25) for (let w = r2.v + 50; w <= r2.v + CEN_D - 50; w += 100) { const u = e + dir * d; if (inAnyCol(r2.hz ? u : w, r2.hz ? w : u)) return true; }
@@ -4454,6 +4651,69 @@ window.GFC_STANDALONE=true;
           for (const sp of allSpines) { const across = r2.hz ? !sp.alongX : sp.alongX; if (!across) continue; const c = (sp.lo + sp.hi) / 2; best = Math.min(best, Math.abs((r2.hz ? p.x : p.y) - c)); }
           return best;
         };
+        // 기둥에 붙은 한 칸짜리 조각(줄이 기둥을 지나 이어 세운 것)은 반대쪽이 통로면 엔드로 바꿔요 (user 12-31 강서 G-6-15)
+        let toGE = 0;
+        for (const r2 of rs) {
+          if (!live(r2) || r2.band || r2.loneGE || r2.geS || r2.geE || r2.mods.length !== 1) continue;
+          const cS = touchCol(r2, false), cE = touchCol(r2, true); if (cS === cE) continue;
+          if (cE ? faceWallE(r2, false) : faceWallE(r2, true)) continue;
+          if (!aisleAhead(r2, !cE)) continue; // 반대쪽이 통로·주동선·입구 앞일 때만
+          if (cE) { const face = r2.st + r2.runLen; r2.st = face - GE_D; r2.runLen = GE_D + POST; r2.geS = true; r2.geE = false; } // 엔드 뒤가 기둥 면에 딱 붙게
+          else { const face = r2.st; r2.st = face - POST; r2.runLen = POST + GE_D; r2.geS = false; r2.geE = true; }
+          r2.mods = []; r2.useGE = true; r2.loneGE = true; toGE++;
+        }
+        if (toGE) notes.push(`기둥에 붙은 한 칸짜리 조각 ${toGE}곳은 통로 쪽을 보는 엔드로 바꿨어요.`);
+        // 옆 줄들 끝선 맞춤 (user 12-31 강서 하얀 선): 같은 방향 양옆 줄의 끝이 한 선에 모여 있는데 이 줄만 짧으면,
+        // 반대쪽 끝(기둥에 붙은 쪽)은 그대로 두고 그 선까지 늘려요. 늘린 끝 앞에 가로 통로(opt.cross, 1200)가 안 남으면 안 늘려요
+        let toLine = 0;
+        if (opt.alignEnds !== false) for (const r2 of rs) {
+          if (!live(r2) || r2.band || r2.loneGE || r2.bridge) continue;
+          for (const atEnd of [true, false]) {
+            const e = atEnd ? r2.st + r2.runLen : r2.st, dir = atEnd ? 1 : -1;
+            const nb = (sg) => { let b = null; for (const o of rs) { if (o === r2 || !live(o) || o.hz !== r2.hz || o.band || o.loneGE) continue; const dv = (o.v - r2.v) * sg; if (dv < CEN_D - 5 || dv > 2 * CEN_D + opt.aisleMax + 60) continue; if (Math.min(o.st + o.runLen, r2.st + r2.runLen) - Math.max(o.st, r2.st) < 1500) continue; if (!b || dv < b.dv) b = { o, dv }; } return b && b.o; };
+            const ns = [nb(1), nb(-1)].filter(Boolean); if (!ns.length) continue;
+            const ends = ns.map((o) => atEnd ? o.st + o.runLen : o.st);
+            if (Math.max(...ends) - Math.min(...ends) > 30) continue;
+            const T = atEnd ? Math.min(...ends) : Math.max(...ends), grow = (T - e) * dir;
+            if (grow < 60 || grow > 1500) continue;
+            const ge = ns.every((o) => atEnd ? o.geE : o.geS) || (atEnd ? r2.geE : r2.geS);
+            // 늘릴 자리와 그 앞 가로 통로가 비어 있어요?
+            const need = opt.cross || 1200; let ok = true;
+            for (let d = 25; d <= grow + need && ok; d += 25) {
+              const u = e + dir * d;
+              for (let w = r2.v + 50; w <= r2.v + CEN_D - 50; w += 100) {
+                const x = r2.hz ? u : w, y = r2.hz ? w : u, i = G.ix(x), j = G.iy(y);
+                if (i < 0 || j < 0 || i >= G.W || j >= G.H) { ok = false; break; }
+                const k2 = j * G.W + i; if (!S[k2] || O[k2] || wallCell[k2] || occ[k2] === 1 || inAnyCol(x, y)) { ok = false; break; }
+              }
+              if (ok && rs.some((o) => o !== r2 && live(o) && (o.hz === r2.hz ? (Math.abs(o.v - r2.v) < CEN_D && u > o.st && u < o.st + o.runLen) : (u > o.v && u < o.v + CEN_D && r2.v + CEN_D > o.st && r2.v < o.st + o.runLen)))) ok = false;
+            }
+            if (!ok) continue;
+            const gS = atEnd ? r2.geS : ge, gE = atEnd ? ge : r2.geE, nG = (gS ? 1 : 0) + (gE ? 1 : 0);
+            const mods = fillCenter(r2.runLen + grow - POST - nG * GE_D, opt.maxUnits - nG);
+            if (!mods || !mods.length) continue;
+            const L = mods.reduce((x, y) => x + y, 0) + POST + nG * GE_D;
+            if (L <= r2.runLen + 1) continue;
+            if (!atEnd) r2.st = r2.st + r2.runLen - L;
+            r2.runLen = L; r2.geS = gS; r2.geE = gE; r2.useGE = r2.useGE || nG > 0;
+            r2.mods = nG ? ordMods(mods, gS, gE) : mods; toLine++;
+            break;
+          }
+        }
+        if (toLine) notes.push(`옆 줄들 끝선보다 짧던 줄 ${toLine}곳은 기둥 쪽 끝은 그대로 두고 끝선까지 늘렸어요(앞에 가로 통로 ${opt.cross || 1200} 확보될 때만).`);
+        // 엔드가 한쪽만 있는 줄: 다른 쪽 끝이 벽·벽면 곤돌라를 마주보지 않고 기둥에도 닿지 않으면(통로·주동선) 그쪽에도 엔드 (user 12-31 강서 1500 줄)
+        let both = 0;
+        for (const r2 of rs) {
+          if (!live(r2) || r2.band || r2.loneGE || r2.bridge || r2.geS === r2.geE || opt.ge === false) continue;
+          const atEnd = !r2.geE; // 엔드가 없는 쪽
+          if (touchCol(r2, atEnd) || faceWallE(r2, atEnd) || !aisleAhead(r2, atEnd)) continue;
+          const mods = fillCenter(r2.runLen - POST - 2 * GE_D, opt.maxUnits - 2);
+          if (!mods || !mods.length) continue;
+          const L = mods.reduce((x, y) => x + y, 0) + POST + 2 * GE_D;
+          if (atEnd) { /* 엔드가 있던 시작 쪽은 그대로 */ } else r2.st += r2.runLen - L;
+          r2.runLen = L; r2.geS = true; r2.geE = true; r2.mods = ordMods(mods, true, true); both++;
+        }
+        if (both) notes.push(`엔드가 한쪽만 있던 줄 ${both}곳은 통로(주동선)를 마주보는 다른 쪽 끝에도 엔드를 세웠어요.`);
         let added = 0;
         // 오른쪽(가까운) 아일랜드부터 차례로: 엔드를 새로 세운 줄도 다음 줄의 본보기가 돼요 (user 12-31 영종도)
         const todo = new Set(rs.filter((r2) => live(r2) && !r2.band && !r2.loneGE && !r2.geS && !r2.geE));
@@ -4477,7 +4737,9 @@ window.GFC_STANDALONE=true;
           todo.delete(r2);
           const colS = touchCol(r2, false), colE = touchCol(r2, true), fwS = faceWallE(r2, false), fwE = faceWallE(r2, true);
           // 기둥에 닿은 끝은 안 돼요. 벽을 마주보는 끝은 반대쪽이 비어 있으면 그쪽으로, 양쪽 다 벽이면 본보기를 따라요
-          const okS = !colS && (!fwS || fwE || colE), okE = !colE && (!fwE || fwS || colS);
+          // 한쪽은 기둥에 딱 붙고 다른 쪽은 벽(벽면 곤돌라)을 마주보면 엔드 없는 아일랜드로 둬요 (user 12-31)
+          if ((colS && fwE) || (colE && fwS)) continue;
+          const okS = !colS && (!fwS || fwE), okE = !colE && (!fwE || fwS);
           if (atEnd ? !okE : !okS) { if (atEnd ? okS : okE) atEnd = !atEnd; else continue; }
           const mods = fillCenter(r2.runLen - POST - GE_D, opt.maxUnits - 1);
           if (!mods || !mods.length) continue;
@@ -4486,6 +4748,39 @@ window.GFC_STANDALONE=true;
           r2.runLen = L; r2.geS = !atEnd; r2.geE = atEnd; r2.useGE = true; r2.mods = ordMods(mods, r2.geS, r2.geE); added++;
         }
         if (added) notes.push(`엔드가 하나도 없던 줄 ${added}곳은 양옆 아일랜드와 같은 쪽 끝에 엔드를 세웠어요(줄 길이는 그대로, 칸을 다시 채움).`);
+        // 방향이 다른 아일랜드끼리도 간격 (user 12-31 강서): 한 줄 끝이 다른 줄 옆면을 950(아일랜드 간격 최소)보다 가깝게 보면,
+        // 끝이 상대를 향한 줄을 모자란 만큼 줄여요(칸을 다시 채움, 엔드는 그대로). 남는 칸이 없으면 그 줄은 빼요
+        {
+          const need = opt.aisle || 950; let fixedP = 0, dropped = 0;
+          const box = (q) => q.hz ? [q.st, q.v, q.st + q.runLen, q.v + CEN_D] : [q.v, q.st, q.v + CEN_D, q.st + q.runLen];
+          for (let it = 0; it < 3; it++) for (const a of rs) {
+            if (!live(a)) continue;
+            for (const b of rs) {
+              if (a === b || !live(b) || a.hz === b.hz) continue;
+              const A = box(a), B = box(b);
+              // a의 줄 방향(끝)으로 b와 떨어진 거리, 옆 방향으로는 겹쳐야 해요
+              const ovSide = a.hz ? Math.min(A[3], B[3]) - Math.max(A[1], B[1]) : Math.min(A[2], B[2]) - Math.max(A[0], B[0]);
+              const gEnd = a.hz ? (B[0] >= A[2] - 1 ? B[0] - A[2] : A[0] >= B[2] - 1 ? A[0] - B[2] : -1) : (B[1] >= A[3] - 1 ? B[1] - A[3] : A[1] >= B[3] - 1 ? A[1] - B[3] : -1);
+              if (gEnd < 0) continue;
+              let cut;
+              if (ovSide > 0) { if (gEnd >= need - 1) continue; cut = need - gEnd; }
+              else {
+                // 모서리끼리 비스듬히 가까운 곳 (user 12-31 강서: 가로 줄 엔드가 세로 줄 끝 사이 통로 모서리에 251): 짧은 줄을 줄여 대각선 거리도 need 이상
+                const gSide = -ovSide; if (gSide >= need - 1 || Math.hypot(gEnd, gSide) >= need - 1) continue;
+                if (a.runLen > b.runLen) continue; // 긴 줄은 두고 짧은 줄을 줄여요 (짝을 바꿔 다시 봐요)
+                cut = Math.sqrt(need * need - gSide * gSide) - gEnd + 1;
+              }
+              const atEnd = a.hz ? B[0] >= A[2] - 1 : B[1] >= A[3] - 1;
+              const nG = (a.geS ? 1 : 0) + (a.geE ? 1 : 0), newLen = a.runLen - cut;
+              const mods = a.loneGE ? null : fillCenter(newLen - POST - nG * GE_D, opt.maxUnits - nG);
+              if (!mods || !mods.length) { a.dead = true; dropped++; break; }
+              const L = mods.reduce((x, y) => x + y, 0) + POST + nG * GE_D;
+              if (!atEnd) a.st += a.runLen - L;
+              a.runLen = L; a.mods = ordMods(mods, a.geS, a.geE); fixedP++;
+            }
+          }
+          if (fixedP || dropped) notes.push(`방향이 다른 아일랜드끼리 ${need}보다 가깝던 곳 ${fixedP + dropped}곳은 끝이 마주보는 줄을 줄였어요${dropped ? `(칸이 안 남아 뺀 줄 ${dropped})` : ""}.`);
+        }
         // 양쪽 엔드: 입구(없으면 주동선)에 가까운 끝이 짧은 곤돌라
         for (const r2 of rs) {
           delete r2.wideAt;
@@ -4493,9 +4788,24 @@ window.GFC_STANDALONE=true;
           const dS = refDist(r2, false), dE = refDist(r2, true); if (!isFinite(dS) && !isFinite(dE)) continue;
           r2.wideAt = dS <= dE ? "E" : "S"; // 먼 쪽이 넓게
         }
+        // 엔드 없는 줄: 와이드 순서는 엔드가 있는 가장 가까운 옆 아일랜드와 같게 (짧은 곤돌라가 같은 쪽, user 12-31)
+        for (const r2 of rs) {
+          if (!live(r2) || r2.geS || r2.geE || new Set(r2.mods).size < 2) continue;
+          let best = null;
+          for (const o of rs) {
+            if (o === r2 || !live(o) || o.hz !== r2.hz || (!o.geS && !o.geE)) continue;
+            if (Math.min(o.st + o.runLen, r2.st + r2.runLen) - Math.max(o.st, r2.st) < 300) continue;
+            const dv = Math.abs(o.v - r2.v); if (!best || dv < best.dv) best = { o, dv };
+          }
+          if (!best) continue;
+          const o = best.o;
+          const narrowAtEnd = o.geS && o.geE ? o.wideAt === "S" : !!o.geE; // 옆 줄의 짧은 곤돌라 쪽
+          r2.wideAt = narrowAtEnd ? "S" : "E";
+        }
       }
       var halfCols = 0;
       for (const r2 of bestC.rs) {
+        if (r2.dead || (!r2.loneGE && (!r2.mods || !r2.mods.length) && !r2.geS && !r2.geE)) continue; // 뺀 줄은 놓지 않아요 (12-31)
         const hz = r2.hz;
         const P = (u, v) => hz ? { x: u, y: v } : { x: v, y: u };
         const ux = hz ? 1 : 0, uy = hz ? 0 : 1;
@@ -4524,7 +4834,7 @@ window.GFC_STANDALONE=true;
           u.ins = { x: c.x - u.nx * GE_D / 2, y: c.y - u.ny * GE_D / 2, rot: Math.atan2(u.ny, u.nx) * 180 / Math.PI + 90 };
           if (run.main) u.main = true; if (r2.high && !run.main) u.high = true; units.push(u); run.units.push(u); t += GE_D;
         }
-        for (const m of (r2.wideAt && r2.geS && r2.geE ? r2.mods.slice().sort((x, y) => (r2.wideAt === "S" ? y - x : x - y)) : ordMods(r2.mods, r2.geS, r2.geE))) {
+        for (const m of (r2.wideAt && r2.geS === r2.geE ? r2.mods.slice().sort((x, y) => (r2.wideAt === "S" ? y - x : x - y)) : ordMods(r2.mods, r2.geS, r2.geE))) {
           const c = P(t + (m + POST) / 2, vc);
           const u = { code: `G-${m / 100}-${H}`, kind: "center", cx: c.x, cy: c.y, ux, uy, w: m + POST, d: CEN_D, faces: 2, rot: hz ? 0 : 90 };
           u.pts = rect(c.x, c.y, ux, uy, m + POST, CEN_D);
@@ -4810,7 +5120,7 @@ window.GFC_STANDALONE=true;
     const wallFaces = units.filter((u) => u.kind === "wall").reduce((a, u) => a + u.faces, 0);
     const centerFaces = units.filter((u) => u.kind !== "wall").reduce((a, u) => a + u.faces, 0);
     return {
-      emptyArea, oddAisles, ragged, opt, unit, segs, grid: G, S, entrance, drawnCheckout: drawnCo.length, spine, spines: allSpines, entranceAuto, doors, cols: colGrid.cols, wallCols: colGrid.wallCols, checkout, units, mukt, notes, area,
+      emptyArea, oddAisles, ragged, opt, unit, segs, grid: G, S, entrance, drawnCheckout: drawnCo.length, spine, spines: allSpines, entranceAuto, doors, cols: colGrid.cols, wallCols: colGrid.wallCols, checkout, units, mukt, notes: notes.filter(Boolean), area,
       orient: bestC ? (bestC.mixed ? "mix" : bestC.horizontal ? "h" : "v") : null,
       totals: { wall: wallFaces, center: centerFaces, total: wallFaces + centerFaces, units: units.length, wallRuns: wallRuns.length, centerRuns: centerRuns.length },
     };
@@ -5295,7 +5605,9 @@ window.GFC_STANDALONE=true;
           // 치수 개체: 두 점(곤돌라 면)을 잇는 회전 치수, 치수선은 두 점 위
           const ang = Math.round(((Math.atan2(uy, ux) * 180 / Math.PI) % 360 + 360) % 360 * 1000) / 1000;
           ent("DIMENSION", LD, "AcDbDimension"); ents.push(["280", "0"], ["2", bn], ["10", f(p2.x)], ["20", f(p2.y)], ["30", "0"], ["11", f(tm.x)], ["21", f(tm.y)], ["31", "0"], ["70", "32"], ["71", "5"], ["42", f(L)], ["3", DS],
-            ["100", "AcDbAlignedDimension"], ["13", f(p1.x)], ["23", f(p1.y)], ["33", "0"], ["14", f(p2.x)], ["24", f(p2.y)], ["34", "0"], ["50", String(ang)], ["100", "AcDbRotatedDimension"]);
+            ["100", "AcDbAlignedDimension"], ["13", f(p1.x)], ["23", f(p1.y)], ["33", "0"], ["14", f(p2.x)], ["24", f(p2.y)], ["34", "0"], ["50", String(ang)], ["100", "AcDbRotatedDimension"],
+            // 치수마다 색을 고정 (user 12-31 강서: 원본의 같은 이름 치수 스타일이 빨강이라 CAD에서 고치면 빨갛게 바뀌었음)
+            ["1001", "ACAD"], ["1000", "DSTYLE"], ["1002", "{"], ["1070", "176"], ["1070", CLR], ["1070", "177"], ["1070", CLR], ["1070", "178"], ["1070", "7"], ["1002", "}"]);
         }
       }
     }
