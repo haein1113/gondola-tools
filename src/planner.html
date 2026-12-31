@@ -487,7 +487,7 @@ function render() {
   s += `<path d="${byKind.window}" stroke="var(--win)" stroke-width="${sw * 1.3}" fill="none"/>`;
   s += `<path d="${byKind.door}" stroke="var(--door)" stroke-width="${sw * 1.3}" fill="none"/>`;
   if (byKind.checkout) s += `<path d="${byKind.checkout}" stroke="var(--accent, #e8491d)" stroke-width="${sw * 1.1}" fill="none"><title>도면에 그려 둔 계산대</title></path>`; // 12-30
-  res.mukt.forEach((m) => { s += `<polygon points="${pts(m.pts)}" fill="url(#hatch)" stroke="var(--mute)" stroke-width="${sw * 0.8}"><title>먹통 ${Math.round(m.w)}mm</title></polygon>`; });
+  res.mukt.forEach((m) => { s += `<polygon points="${pts(m.pts)}" fill="url(#hatch)" stroke="var(--mute)" stroke-width="${sw * 0.8}"><title>${m.corner ? "코너 먹통 500x500" : "먹통 " + Math.round(m.w) + "mm"}</title></polygon>` + (m.inner ? `<polygon points="${pts(m.inner)}" fill="none" stroke="var(--mute)" stroke-width="${sw * 0.8}"/>` : ""); });
  (res.spines || (res.spine ? [res.spine] : [])).forEach((sp, k) => {
     const G = res.grid, X0 = G.x0, X1 = G.x0 + G.W * G.g, Y0 = G.y0, Y1 = G.y0 + G.H * G.g;
     const hw = sp.w / 2, a0 = sp.a0 != null ? sp.a0 - hw : null, a1 = sp.a1 != null ? sp.a1 + hw : null;
