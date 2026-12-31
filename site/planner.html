@@ -124,7 +124,7 @@ ul.rules{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
       <div><div class="k">계산대</div><div id="tCo" style="font-size:15px">–</div></div>
       <div class="sugg hidden" id="sugg"></div>
       <div class="notes hidden" id="notes"></div>
-      <div><button class="pri" id="dl" disabled style="width:100%">배치안 DXF 내려받기</button><div class="muted" id="dlNote" style="margin-top:6px"></div></div>
+      <div><label class="muted" style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><input type="checkbox" id="oDims" checked>곤돌라 사이 치수선 넣기 (치수 레이어, DAISO 100)</label><button class="pri" id="dl" disabled style="width:100%">배치안 DXF 내려받기</button><div class="muted" id="dlNote" style="margin-top:6px"></div></div>
     </div>
   </section>
   <div class="legend">
@@ -1375,8 +1375,8 @@ window.GFC_STANDALONE=true;
       for (let k = units.length - 1; k >= 0; k--) if (units[k].kind === "wall" && hitCo(units[k])) units.splice(k, 1);
       if (nCo) notes.push(`그려 둔 계산대 주변(1500 안)의 벽면 집기 ${nCo}칸은 넣지 않았어요.`);
     }
-    // 바깥 코너 (user 12-29 부천 그림): 벽선이 끝나고 뒤로 꺾이는 코너에서, 꺾인 벽에 선 직각 벽면 곤돌라의 앞선까지는
-    // 이 줄을 더 이어 세워도 돼요. 앞면은 안 가려지고 직각 곤돌라의 옆면만 가려져요.
+    // 바깥 코너 (user 12-29 부천 그림, 12-31 수정): 벽선이 끝나고 뒤로 꺾이는 코너에서, 꺾인 벽에 선 직각 벽면 곤돌라와
+    // 200까지는 겹쳐 이 줄을 더 이어 세워도 돼요(전에는 직각 곤돌라 앞선까지).
     {
       const mods0 = WIDE9 ? [900] : [900, 700, 600];
       // 벽선 바로 옆 칸(격자에 벽선이 걸린 칸)은 벽선이 있어도 괜찮아요
@@ -1412,6 +1412,8 @@ window.GFC_STANDALONE=true;
               ext = Math.max(ext, Math.max(...ts));
             }
           }
+          // user 12-31: 앞선까지가 아니라 직각 곤돌라와 200까지만 겹쳐도 돼요
+          ext = Math.min(ext, opt.cornerOver != null ? opt.cornerOver : 200);
           if (ext < 100) continue;
           // 늘어나는 자리가 비어 있어야 해요 (곤돌라 자리 + 앞 통로)
           let ok = true;
@@ -5523,7 +5525,7 @@ $("dl").onclick = async () => {
   const store = ($("store").value || fileName || "매장").trim();
   // keep the uploaded file as it is and add the layout on top of it
   let txt;
-  try { const o = GPlan.appendToOriginal(origBytes, res, GPlan.TEMPLATE); txt = o.parts; if (o.missing.length) console.warn("missing blocks", o.missing); }
+  try { const o = GPlan.appendToOriginal(origBytes, res, GPlan.TEMPLATE, { dims: $("oDims").checked }); txt = o.parts; if (o.missing.length) console.warn("missing blocks", o.missing); }
   catch (err) {
     console.warn("append failed, writing a new file", err);
     try { txt = [GPlan.toDXFLib(res, GPlan.TEMPLATE).text]; } catch (e2) { txt = [GPlan.toDXF(res)]; }

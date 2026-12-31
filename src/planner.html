@@ -124,7 +124,7 @@ ul.rules{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
       <div><div class="k">계산대</div><div id="tCo" style="font-size:15px">–</div></div>
       <div class="sugg hidden" id="sugg"></div>
       <div class="notes hidden" id="notes"></div>
-      <div><button class="pri" id="dl" disabled style="width:100%">배치안 DXF 내려받기</button><div class="muted" id="dlNote" style="margin-top:6px"></div></div>
+      <div><label class="muted" style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><input type="checkbox" id="oDims" checked>곤돌라 사이 치수선 넣기 (치수 레이어, DAISO 100)</label><button class="pri" id="dl" disabled style="width:100%">배치안 DXF 내려받기</button><div class="muted" id="dlNote" style="margin-top:6px"></div></div>
     </div>
   </section>
   <div class="legend">
@@ -831,7 +831,7 @@ $("dl").onclick = async () => {
   const store = ($("store").value || fileName || "매장").trim();
   // keep the uploaded file as it is and add the layout on top of it
   let txt;
-  try { const o = GPlan.appendToOriginal(origBytes, res, GPlan.TEMPLATE); txt = o.parts; if (o.missing.length) console.warn("missing blocks", o.missing); }
+  try { const o = GPlan.appendToOriginal(origBytes, res, GPlan.TEMPLATE, { dims: $("oDims").checked }); txt = o.parts; if (o.missing.length) console.warn("missing blocks", o.missing); }
   catch (err) {
     console.warn("append failed, writing a new file", err);
     try { txt = [GPlan.toDXFLib(res, GPlan.TEMPLATE).text]; } catch (e2) { txt = [GPlan.toDXF(res)]; }
